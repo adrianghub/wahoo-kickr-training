@@ -1,0 +1,41 @@
+.strava-panel { margin: 1.5rem 0; padding: 1.25rem; border: 1px solid var(--line, #35423b); border-radius: 18px; background: rgba(255,255,255,.025); }
+.strava-panel summary { cursor: pointer; font-weight: 600; }
+.strava-panel button { margin: .25rem; }
+.strava-panel label { display: flex; align-items: center; gap: .75rem; }
+.strava-panel input[type="checkbox"] { width: 1.2rem; height: 1.2rem; accent-color: #8ebd9b; }
+.strava-panel li { margin: .5rem 0; overflow-wrap: anywhere; }
+.workout-summary { border: 1px solid #466452; border-radius: 24px; padding: clamp(1.25rem, 3vw, 2rem); background: #111c17; }
+.workout-summary-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin: 1.5rem 0; }
+.workout-summary-metrics dt { color: #adb8b0; font-size: .85rem; }
+.workout-summary-metrics dd { margin: .5rem 0 0; font-size: clamp(1.3rem, 3vw, 2rem); font-weight: 650; }
+.workout-actions { border-top: 1px solid #35423b; padding-top: 1rem; margin: 1rem 0; }
+.workout-actions button { margin: .25rem .5rem .25rem 0; }
+.workout-actions .strava-upload { padding: 12px 18px; border-radius: 10px; font-weight: 600; background: #fc4c02; color: #fff; border-color: #fc4c02; }
+.workout-summary .muted { color: #adb8b0; font-size: .8rem; }
+@media (max-width: 480px) { .workout-summary-metrics { grid-template-columns: 1fr; } .workout-actions button { width: 100%; } }
+
+.strava-panel > summary { font-family: 'Space Grotesk', sans-serif; font-size: 1.15rem; padding: .25rem 0; }
+.strava-panel > p:first-of-type { margin-top: 1rem; color: #b8c8bd; }
+.strava-panel ul { list-style: none; padding: 0; margin-bottom: 0; }
+.strava-panel li { border-top: 1px solid #35423b; padding: 1rem 0; display: flex; align-items: center; flex-wrap: wrap; gap: .75rem; }
+.strava-panel a { color: #b8eac7; }
+.strava-panel > details { margin: 1rem 0; color: #b8c8bd; font-size: .9rem; }
+.workout-history-item { padding: 1.25rem; margin: 1rem 0; border: 1px solid #35423b; border-radius: 18px; background: rgba(255,255,255,.025); }
+.workout-history-item > summary { cursor: pointer; font-family: 'Space Grotesk', sans-serif; font-weight: 600; }
+.workout-history-item[open] > summary { margin-bottom: 1.25rem; }
+.delete-recording { color: #f1b4a8; }
+
+.strava-panel input[type="checkbox"] { appearance: none; display: inline-grid; place-content: center; flex-shrink: 0; border: 1px solid #607c69; border-radius: 4px; background: #132019; }
+.strava-panel input[type="checkbox"]:checked { background: #b8eac7; }
+.strava-panel input[type="checkbox"]:checked::after { content: '✓'; color: #132019; font-size: 1rem; line-height: 1; }
+.strava-panel input[type="checkbox"]:focus-visible { outline: 2px solid #b8eac7; outline-offset: 3px; }
+
+.workout-history-item { display: flex; align-items: flex-start; gap: 1rem; }
+.workout-history-item > details { flex: 1; min-width: 0; }
+.workout-history-item > details > summary { cursor: pointer; font-family: 'Space Grotesk', sans-serif; font-weight: 600; padding: .7rem 0; }
+.workout-history-item > details[open] > summary { margin-bottom: 1rem; }
+.workout-history-item > .delete-recording { flex-shrink: 0; }
+.connect-dialog-content { max-height: 90vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #466452 #101715; }
+.connect-dialog-content > h1 { margin-bottom: 2rem; }
+.connect-dialog-content .strava-panel { padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; }
+@media (max-width: 480px) { .workout-history-item { flex-wrap: wrap; } .workout-history-item > details { flex-basis: 100%; } }

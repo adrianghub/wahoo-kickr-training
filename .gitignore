@@ -1,2 +1,10 @@
 /node_modules
-.env.local
+/dist
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+.kickr-strava/
+*.db
+*.sqlite
+*.sqlite3

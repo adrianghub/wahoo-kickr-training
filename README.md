@@ -6,14 +6,15 @@ A local-first React + TypeScript + Vite prototype for building interval workouts
 
 - A laptop with Bluetooth LE.
 - Recent Google Chrome or Microsoft Edge.
-- Node.js 20+ and npm.
+- Node.js 22.18+ and npm.
 - KICKR CORE 2 powered on and not actively controlled by another app.
 - Browser access from `localhost` or HTTPS.
 
 ## Run locally
 
 ```bash
-npm install
+npm ci
+npm ci --prefix packages/fit-export
 npm run dev
 ```
 
@@ -21,7 +22,7 @@ npm run dev
 
 To simulate the trainer and heart-rate monitor without Bluetooth devices, copy `.env.example` to `.env.local` and enable the relevant flags. The heart-rate mock generates a fluctuating BPM reading once per second and is only enabled in development.
 
-Open the localhost URL printed by Vite (normally http://localhost:5173). Click **Connect KICKR over Bluetooth** and select the trainer.
+Open the localhost URL printed by Vite (normally http://localhost:5173). Open **Connections**, choose **Connect KICKR**, and select the trainer. You can browse history and configure optional Strava access without connecting hardware.
 
 Build a production bundle:
 
@@ -36,7 +37,7 @@ npm run preview
 2. This is a starter prototype, not a medically validated training product. Use a fan, hydrate, stay alert, and stop if you feel unwell. FTP tests are maximal efforts; consider your health and training experience before performing one.
 3. The 20-minute test is a basic protocol: FTP estimate = 95% of average 20-minute power. A commonly used protocol includes a progressive warm-up and a hard 5-minute effort before the 20-minute effort. This prototype currently records a manually performed, self-paced 20-minute test result; its automated 20-minute free-ride control is intentionally disabled until trainer-specific non-ERG control is validated.
 4. Ramp-test FTP estimate uses 75% of the highest fully completed one-minute stage. Ramp protocols differ; do not compare results from different protocols as if they were identical.
-5. The first version keeps settings in browser localStorage. Export/import, structured workout blocks, robust pause/resume, workout recording, and detailed BLE telemetry are planned improvements.
+5. Settings remain in localStorage; recordings and pending uploads use IndexedDB on this device. Clearing browser data can remove them. Download FIT files for backups.
 6. BLE disconnects, control-point timeouts and unsupported trainer features must be handled conservatively. If target-power control is not confirmed, do not use the app for hard intervals.
 
 ## Safety / control notes
@@ -64,7 +65,27 @@ npm run preview
 1. Open HeartCast on both the iPhone and Apple Watch and start its heart-rate broadcast.
 2. In the app, connect the KICKR in the connection dialog.
 3. In the same dialog, choose **Connect HeartCast** and select the HeartCast / heart-rate device in the Bluetooth picker.
-4. Press **Continue**. Live BPM appears in the **HEART RATE** metric on the Live session tile.
+4. Press **Done**. Live BPM appears in the **HEART RATE** metric on the Live session tile.
 5. To manage it later, use **Connections** in the app header.
 
 Heart rate is optional: the KICKR trainer is still required, but workouts work normally without a heart-rate monitor. The app reads the standard Bluetooth LE Heart Rate service, so use Chrome or Edge on Windows and keep HeartCast broadcasting while riding. If the device does not appear, restart the broadcast in HeartCast and try Connect HeartCast again.
+
+## Workout recording, FIT and optional Strava
+
+Completed and manually stopped workouts are saved locally before showing a summary. Pause keeps the recording open. Interrupted workouts are finalized partial activities and never upload automatically. History supports FIT downloads, explicit Strava upload, and confirmed local deletion.
+
+Strava is optional and requires your own developer application plus the local Node service; training, recording and FIT download work without it. Credentials stay in ignored local configuration, tokens stay outside the repository, and no cloud deployment is required. Automatic upload is off by default and can be enabled in Connections.
+
+See [setup and full flow](docs/workout-flow.md), [recording details](docs/workout-recording.md), [FIT export](packages/fit-export/README.md), and [Strava setup/security](packages/strava-local/README.md). Review the Garmin FIT SDK license before redistribution.
+
+Run regression checks:
+
+```sh
+npm ci --prefix packages/strava-local
+npm test
+npm test --prefix packages/fit-export
+npm test --prefix packages/strava-local
+npm run build
+```
+
+Tests use synthetic fixtures and mocked Strava HTTP; physical trainer and real account acceptance remain separate.
