@@ -18,6 +18,19 @@ npm ci --prefix packages/fit-export
 npm run dev
 ```
 
+### Optional Strava service
+
+For recording/FIT dependencies and initial setup, see [Local workout flow](docs/workout-flow.md).
+With Node 22.18+ and Strava credentials in the ignored root `.env.local`, run:
+
+```sh
+npm run dev:strava
+```
+
+This starts the app at http://localhost:5173 and the optional Strava service on port 8787 together. Ctrl+C stops both. Stop any separately running copies first. The existing `npm run dev` command still starts only the app and requires no Strava credentials.
+
+If Connections shows `ERR_CONNECTION_REFUSED` for port 8787, the local service is unavailable; this does not mean your Strava authorization was revoked. Start the service, then click **Check connection** without reloading the trainer tab. See [service troubleshooting](packages/strava-local/README.md#local-service-not-running).
+
 ### Development mocks
 
 To simulate the trainer and heart-rate monitor without Bluetooth devices, copy `.env.example` to `.env.local` and enable the relevant flags. The heart-rate mock generates a fluctuating BPM reading once per second and is only enabled in development.

@@ -15,6 +15,14 @@ npm start --prefix packages/strava-local
 
 Alternatively, with the two credentials in the ignored root `.env.local`, run `node --env-file=.env.local packages/strava-local/server.mjs` from the repository root.
 
+Or use `npm run dev:strava` from the root to start both the Vite app and this service together (Node 22.18+). Stop separately running copies first. The launcher fixes Vite to port 5173 with `--strictPort`, so an occupied port cannot silently change the OAuth app origin. Ctrl+C stops both children gracefully. Normal `npm run dev` still starts only the frontend.
+
+## Local service not running
+
+`GET http://localhost:8787/status net::ERR_CONNECTION_REFUSED` means the browser cannot reach the local service. Start it with either command above, then click **Check connection**. Do not reload the app merely to check Strava: reloading loses the live Bluetooth connection. Saved authorization and upload history survive normal service restarts.
+
+If startup reports `EEXIST` for `service.lock`, another instance may be running or an unclean shutdown may have left a stale lock. Check the PID recorded in that file and confirm that process is no longer running before removing only `service.lock` from the configured data directory (default `~/.kickr-strava`). Do not remove `state.json`, browser storage or workout records. The launcher deliberately does not delete locks automatically or terminate pre-existing processes.
+
 Run the normal Vite app separately with `npm run dev`. Open the optional Strava panel and choose Connect with Strava. Authorization opens a separate tab. The callback displays a static success page rather than mounting another workout app; return to the original tab, whose panel refreshes on focus. This preserves its Bluetooth connection and avoids recovering an active recording in a second tab. Disconnection uses the current `POST https://www.strava.com/oauth/revoke` endpoint with HTTP Basic client authentication and a form-encoded refresh token. Empty HTTP 200 is success. No access-token refresh is needed. Remote failures retain credentials for retry, including across restarts; local cleanup failure also keeps retry state in memory. Workouts and the upload ledger are not removed. Automatic upload is disabled by default, persists in localStorage when changed, and is turned off on disconnect. Interrupted recordings never upload automatically.
 
 ## Local data and security

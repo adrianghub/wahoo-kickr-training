@@ -13,7 +13,15 @@ npm ci --prefix packages/strava-local
 VITE_USE_MOCK_TRAINER=false VITE_USE_MOCK_HEART_RATE=false npm run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-In another terminal, with `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` in ignored `.env.local`:
+For one-command startup, stop any existing app/service processes, put `STRAVA_CLIENT_ID` and `STRAVA_CLIENT_SECRET` in ignored `.env.local`, then run:
+
+```sh
+npm run dev:strava
+```
+
+This starts both processes with the expected localhost ports. Ctrl+C stops both; a failed process also stops its sibling. It does not install a background service or start automatically at login. Keep this terminal running while using Strava. Normal `npm run dev` remains independent of Strava.
+
+Alternatively, keep the frontend command above running and start only the service in another terminal:
 
 ```sh
 node --env-file=.env.local packages/strava-local/server.mjs
