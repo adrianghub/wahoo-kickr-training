@@ -102,3 +102,7 @@ npm run build
 ```
 
 Tests use synthetic fixtures and mocked Strava HTTP; physical trainer and real account acceptance remain separate.
+
+## Install as an app / keep screen on
+
+Production builds support installation from the browser menu and cache the app shell for offline use. Active workouts offer **Keep screen on**, including during pause; unsupported or denied requests show a fallback message. See [PWA setup, updates and tablet limitations](docs/pwa.md). This does not change the optional local Strava service or enable background Bluetooth.

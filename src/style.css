@@ -1195,3 +1195,10 @@ kbd {
   .zen-adjust { width:100%; }
   .zen-actions button { flex:1; min-width:0; }
 }
+
+.screen-wake-toggle { display:flex; align-items:center; gap:8px; color:#aabdb1; font-size:12px; min-height:44px; cursor:pointer; }
+.screen-wake-toggle input { width:20px; height:20px; accent-color:#a4e4b1; }
+.screen-wake-notice { color:#ffe0b9; font-size:12px; }
+.screen-wake-notice button { margin-left:8px; min-height:44px; }
+@media (max-width:900px) { .zen-state { display:none; } }
+@media (max-width:649px) { .workout-view-toolbar { flex-wrap:wrap; } }
