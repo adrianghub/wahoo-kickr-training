@@ -20,6 +20,10 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
   const [elapsed, setElapsed] = useState(0);
   const [stepIndex, setStepIndex] = useState(0);
   const [commandError, setCommandError] = useState<string | null>(null);
+  const [operation, setOperation] = useState<string | null>(null);
+  const operationRef = useRef<string | null>(null);
+  const commandVersion = useRef(0);
+  const [, refreshTarget] = useState(0);
   const timerRef = useRef<number | undefined>(undefined);
   const stepsRef = useRef<Step[]>([]);
   const stepIndexRef = useRef(0);
@@ -44,6 +48,26 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
     list.scrollTo({ top: Math.max(0, Math.min(targetScrollTop, list.scrollHeight - list.clientHeight)), behavior: "smooth" });
   }, [stepIndex, mode, remaining]);
 
+  function clearTimer() {
+    if (timerRef.current) window.clearInterval(timerRef.current);
+    timerRef.current = undefined;
+  }
+  function startOperation(name: string) {
+    operationRef.current = name;
+    setOperation(name);
+    return ++commandVersion.current;
+  }
+  function endOperation(version: number) {
+    if (version !== commandVersion.current) return;
+    operationRef.current = null;
+    setOperation(null);
+  }
+  function controlFailed(error: unknown, version: number) {
+    if (version !== commandVersion.current) return;
+    clearTimer();
+    setMode("unknown");
+    setCommandError(`${error instanceof Error ? error.message : "Trainer command failed."} Trainer state is not confirmed. Stop the trainer before continuing.`);
+  }
   async function sendTarget(watts: number) {
     await trainer.setTargetPower(watts);
   }
@@ -56,15 +80,17 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
     setStepIndex(0);
     setElapsed(0);
     setRemaining(remainingRef.current);
+    const version = startOperation("Starting");
     try {
       await trainer.startOrResume();
+      if (version !== commandVersion.current) return;
       await sendTarget(nextSteps[0].watts);
+      if (version !== commandVersion.current) return;
       setMode("running");
       startWorkoutTimer();
     } catch (error) {
-      setCommandError(error instanceof Error ? error.message : "Could not start the workout.");
-      setMode("paused");
-    }
+      controlFailed(error, version);
+    } finally { endOperation(version); }
   }
 
   useEffect(() => {
@@ -80,11 +106,11 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
 
   // Zwift Click V2 keyboard controls
   function adjustCurrentTarget(delta: number) {
-    if (!current || (mode !== "running" && mode !== "paused")) return;
+    if (operationRef.current || !current || (mode !== "running" && mode !== "paused")) return;
 
     const nextWatts = Math.max(
       0,
-      Math.min(1800, current.watts + delta)
+      Math.min(1800, stepsRef.current[stepIndexRef.current].watts + delta)
     );
 
     const nextSteps = stepsRef.current.map((step, index) =>
@@ -94,20 +120,17 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
     );
 
     stepsRef.current = nextSteps;
+    refreshTarget(value => value + 1);
 
     // If paused, the new target will be sent when resuming.
     if (mode === "running") {
-      void trainer.setTargetPower(nextWatts).catch(error => {
-        setCommandError(error instanceof Error ? error.message : "Could not update target power.");
-        if (timerRef.current) window.clearInterval(timerRef.current);
-        timerRef.current = undefined;
-        setMode("paused");
-      });
+      const version = commandVersion.current;
+      void trainer.setTargetPower(nextWatts).catch(error => controlFailed(error, version));
     }
   }
 
   function skipCurrentStep() {
-    if (mode !== "running") return;
+    if (operationRef.current || mode !== "running") return;
 
     const nextIndex = stepIndexRef.current + 1;
 
@@ -124,12 +147,8 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
     setStepIndex(nextIndex);
     setRemaining(remainingRef.current);
 
-    void sendTarget(next.watts).catch(error => {
-      setCommandError(error instanceof Error ? error.message : "Could not update trainer target.");
-      if (timerRef.current) window.clearInterval(timerRef.current);
-      timerRef.current = undefined;
-      setMode("paused");
-    });
+    const version = commandVersion.current;
+    void sendTarget(next.watts).catch(error => controlFailed(error, version));
   }
 
   function startWorkoutTimer() {
@@ -150,7 +169,7 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
         timerRef.current = undefined;
         remainingRef.current = 0;
         setRemaining(0);
-        setMode("finished");
+        void stop(true);
         return;
       }
 
@@ -162,74 +181,76 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
       setStepIndex(nextIndex);
       setRemaining(remainingRef.current);
 
-      void sendTarget(next.watts).catch(err => {
-        if (timerRef.current) window.clearInterval(timerRef.current);
-        timerRef.current = undefined;
-        setMode("paused");
-        setCommandError(err instanceof Error ? err.message : "Could not advance trainer target.");
-      });
+      const version = commandVersion.current;
+      void sendTarget(next.watts).catch(error => controlFailed(error, version));
     }, 1000);
   }
 
   async function pause() {
-    if (timerRef.current) window.clearInterval(timerRef.current);
-    timerRef.current = undefined;
+    if (operationRef.current || mode !== "running") return;
+    const version = startOperation("Pausing");
+    clearTimer();
     try {
       await trainer.pause();
+      if (version !== commandVersion.current) return;
       setMode("paused");
       setCommandError(null);
     } catch (error) {
-      setCommandError(error instanceof Error ? error.message : "Could not pause the trainer.");
-      startWorkoutTimer();
-    }
+      controlFailed(error, version);
+    } finally { endOperation(version); }
   }
   async function resume() {
-    if (!steps?.length || mode !== "paused") return;
+    if (operationRef.current || !steps?.length || mode !== "paused") return;
+    const version = startOperation("Resuming");
     try {
       await trainer.startOrResume();
+      if (version !== commandVersion.current) return;
       await sendTarget(stepsRef.current[stepIndexRef.current].watts);
+      if (version !== commandVersion.current) return;
       setMode("running");
       setCommandError(null);
       startWorkoutTimer();
     } catch (error) {
-      setCommandError(error instanceof Error ? error.message : "Could not resume the trainer.");
-    }
+      controlFailed(error, version);
+    } finally { endOperation(version); }
   }
-  async function stop() {
-    if (timerRef.current) window.clearInterval(timerRef.current);
-    timerRef.current = undefined;
-    let stopError: string | null = null;
+  async function stop(completed = false) {
+    if (operationRef.current === "Stopping") return;
+    const version = startOperation("Stopping");
+    clearTimer();
     try {
       await trainer.stop();
+      if (version !== commandVersion.current) return;
+      setCommandError(null);
+      if (completed) {
+        setMode("finished");
+        return;
+      }
+      remainingRef.current = 0;
+      stepIndexRef.current = 0;
+      stepsRef.current = [];
+      setStepIndex(0);
+      setElapsed(0);
+      setRemaining(0);
+      setMode("idle");
+      startedRef.current = false;
     } catch (error) {
-      stopError = error instanceof Error ? error.message : "Could not stop the trainer.";
-    }
-    if (stopError) {
-      setMode("paused");
-      setCommandError(stopError);
-      return;
-    }
-    remainingRef.current = 0;
-    stepIndexRef.current = 0;
-    stepsRef.current = [];
-    setStepIndex(0);
-    setElapsed(0);
-    setRemaining(0);
-    setMode("idle");
-    setCommandError(null);
-    startedRef.current = false;
+      controlFailed(error, version);
+    } finally { endOperation(version); }
   }
 
   useEffect(() => {
     return trainer.onConnectionChange(connected => {
-      if (!connected && mode === "running") {
-        if (timerRef.current) window.clearInterval(timerRef.current);
-        timerRef.current = undefined;
-        setMode("paused");
-        setCommandError("Trainer disconnected. Reconnect it before resuming the workout.");
+      if (!connected) {
+        ++commandVersion.current;
+        operationRef.current = null;
+        setOperation(null);
+        clearTimer();
+        setMode("unknown");
+        setCommandError("Trainer disconnected; resistance is unknown. Reconnect and Stop before continuing.");
       }
     });
-  }, [trainer, mode, setMode]);
+  }, [trainer, setMode]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -277,6 +298,8 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
 
   return (
     <section id="session" className="section">
+      {operation ? <p role="status">{operation} · waiting for trainer confirmation</p> : null}
+      {mode === "unknown" ? <p role="status">Trainer state unknown</p> : null}
       {commandError ? <p className="connection-error" role="alert">{commandError}</p> : null}
       <div className="live-session-layout">
         <aside className="workout-step-sidebar" aria-label="Workout steps">
@@ -353,7 +376,7 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
         </div>
 
         <div className="progress-track"><div style={{ width: `${totalSeconds ? Math.min(100, elapsed / totalSeconds * 100) : 0}%` }} /></div>
-        <div className="session-actions">{mode === "running" ? <button className="secondary" onClick={() => void pause()}>Pause</button> : mode === "paused" ? <button className="primary" onClick={() => void resume()}>Resume</button> : <button className="primary" disabled>Workout complete</button>}<button className="stop" disabled={mode === "idle"} onClick={() => void stop()}>Stop session</button></div>
+        <div className="session-actions">{mode === "running" ? <button className="secondary" disabled={!!operation} onClick={() => void pause()}>Pause</button> : mode === "paused" ? <button className="primary" disabled={!!operation} onClick={() => void resume()}>Resume</button> : <button className="primary" disabled>{mode === "finished" ? "Workout complete" : "Trainer state unknown"}</button>}<button className="stop" disabled={mode === "idle" || operation === "Stopping"} onClick={() => void stop()}>Stop session</button></div>
       </div>
       <ShortcutsTile />
         </div>

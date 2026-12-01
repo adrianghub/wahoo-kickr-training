@@ -8,20 +8,37 @@ const INDOOR_BIKE_DATA = 0x2ad2;
 const FITNESS_MACHINE_FEATURE = 0x2acc;
 const CONTROL_POINT = 0x2ad9;
 
+type Command = {
+  bytes: Uint8Array;
+  resolve: () => void;
+  reject: (error: Error) => void;
+  written?: boolean;
+  result?: number;
+  timeout?: number;
+};
+
 export class FtmsTrainer implements Trainer {
   private device?: BluetoothDevice;
   private server?: BluetoothRemoteGATTServer;
   private controlPoint?: BluetoothRemoteGATTCharacteristic;
   private listeners = new Set<Listener>();
   private connectionListeners = new Set<(connected: boolean) => void>();
+  private queue: Command[] = [];
+  private pending?: Command;
+  private stopping = false;
   private handleDisconnected = () => {
+    this.controlPoint?.removeEventListener("characteristicvaluechanged", this.handleControlResponse);
     this.server = undefined;
     this.controlPoint = undefined;
+    const error = new Error("Trainer disconnected. Reconnect before sending more commands.");
+    if (this.pending) {
+      window.clearTimeout(this.pending.timeout);
+      this.pending.reject(error);
+      this.pending = undefined;
+    }
+    this.queue.splice(0).forEach(command => command.reject(error));
     this.notifyConnection(false);
   };
-  private pendingResolve?: (ok: boolean) => void;
-  private pendingReject?: (error: Error) => void;
-  private timeout?: number;
 
   get connected() { return !!this.server?.connected; }
 
@@ -123,40 +140,70 @@ export class FtmsTrainer implements Trainer {
   };
 
   private handleControlResponse = (event: Event) => {
-    const value = (event.target as BluetoothRemoteGATTCharacteristic).value;
-    if (!value || value.byteLength < 3 || value.getUint8(0) !== 0x80) return;
-    const result = value.getUint8(2);
-    if (this.timeout) window.clearTimeout(this.timeout);
-    const resolve = this.pendingResolve;
-    const reject = this.pendingReject;
-    this.pendingResolve = undefined;
-    this.pendingReject = undefined;
-    if (result === 0x01) resolve?.(true);
-    else reject?.(new Error(`Trainer rejected FTMS command (result ${result}).`));
+    // Ignore notifications from a previous GATT connection.
+    if (event.target !== this.controlPoint) return;
+    const value = this.controlPoint?.value;
+    const command = this.pending;
+    if (!command || !value || value.byteLength < 3 || value.getUint8(0) !== 0x80
+      || value.getUint8(1) !== command.bytes[0] || command.result !== undefined) return;
+    command.result = value.getUint8(2);
+    this.finishCommand(command);
   };
 
-  private async command(bytes: Uint8Array): Promise<void> {
-    if (!this.controlPoint) throw new Error("Trainer is not connected.");
-    if (this.pendingResolve) throw new Error("Trainer is still processing the previous command.");
-    const characteristic = this.controlPoint;
-    const response = new Promise<void>((resolve, reject) => {
-      this.pendingResolve = () => resolve();
-      this.pendingReject = reject;
-      this.timeout = window.setTimeout(() => {
-        this.pendingResolve = undefined;
-        this.pendingReject = undefined;
-        reject(new Error("Timed out waiting for trainer response."));
-      }, 4000);
-    });
-    try {
-      await characteristic.writeValue(bytes);
-      await response;
-    } catch (error) {
-      if (this.timeout) window.clearTimeout(this.timeout);
-      this.pendingResolve = undefined;
-      this.pendingReject = undefined;
-      throw error;
+  private finishCommand(command: Command) {
+    // Both the write and its matching indication must complete before another write.
+    if (this.pending !== command || !command.written || command.result === undefined) return;
+    window.clearTimeout(command.timeout);
+    this.pending = undefined;
+    if (command.result === 0x01) command.resolve();
+    else {
+      command.reject(new Error(`Trainer rejected FTMS command (result ${command.result}).`));
+      // A rejected procedure must not be followed by stale queued targets.
+      // Keep control procedures, particularly Stop, available for recovery.
+      this.queue = this.queue.filter(queued => {
+        if (queued.bytes[0] !== 0x05) return true;
+        queued.reject(new Error("Power change cancelled after trainer rejection."));
+        return false;
+      });
     }
+    this.drainCommands();
+  }
+
+  private drainCommands() {
+    if (this.pending || !this.controlPoint) return;
+    const command = this.queue.shift();
+    if (!command) return;
+    const characteristic = this.controlPoint;
+    this.pending = command;
+    const fail = (error: Error) => {
+      if (this.pending !== command) return;
+      // FTMS has no transaction ID. A late reply (including the same opcode)
+      // cannot safely be assigned to a new command: abandon this connection.
+      command.reject(error);
+      this.disconnect();
+    };
+    command.timeout = window.setTimeout(() => fail(new Error(
+      "Timed out waiting for trainer response. Trainer state is unknown; reconnect before continuing."
+    )), 4000);
+    void (async () => {
+      try {
+        await characteristic.writeValue(new Uint8Array(command.bytes).buffer);
+        if (this.pending !== command) return;
+        command.written = true;
+        this.finishCommand(command);
+      } catch (error) {
+        fail(error instanceof Error ? error : new Error("Trainer write failed."));
+      }
+    })();
+  }
+
+  private command(bytes: Uint8Array): Promise<void> {
+    if (!this.controlPoint) return Promise.reject(new Error("Trainer is not connected."));
+    if (this.stopping) return Promise.reject(new Error("Trainer is stopping."));
+    return new Promise<void>((resolve, reject) => {
+      this.queue.push({ bytes, resolve, reject });
+      this.drainCommands();
+    });
   }
 
   async setTargetPower(watts: number) {
@@ -170,12 +217,19 @@ export class FtmsTrainer implements Trainer {
 
   async startOrResume() { await this.command(new Uint8Array([0x07])); }
   async pause() { await this.command(new Uint8Array([0x08, 0x02])); }
-  async stop() { await this.command(new Uint8Array([0x08, 0x01])); }
+  async stop() {
+    if (this.stopping) throw new Error("Trainer is already stopping.");
+    // Do not interrupt an in-flight FTMS procedure. Stop is next, and queued
+    // commands must never execute after it (especially old power targets).
+    this.queue.splice(0).forEach(command => command.reject(new Error("Command cancelled by Stop.")));
+    const stopped = this.command(new Uint8Array([0x08, 0x01]));
+    this.stopping = true;
+    try { await stopped; } finally { this.stopping = false; }
+  }
 
   disconnect() {
-    if (this.device?.gatt?.connected) this.device.gatt.disconnect();
-    else this.handleDisconnected();
-    this.server = undefined;
-    this.controlPoint = undefined;
+    const device = this.device;
+    this.handleDisconnected();
+    if (device?.gatt?.connected) device.gatt.disconnect();
   }
 }

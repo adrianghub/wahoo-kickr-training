@@ -12,7 +12,7 @@ export enum WorkoutType {
   TEMPLATE = "template"
 };
 export type Step = Segment & { index: number; total: number };
-export type Mode = "idle" | "running" | "paused" | "finished";
+export type Mode = "idle" | "running" | "paused" | "finished" | "unknown";
 export enum TestType {
   MIN_20 = "20min",
   RAMP = "ramp"
