@@ -18,6 +18,35 @@ export interface CurrentTrainingTileData {
 }
 
 export const CurrentTrainingTile = ({ recording, trainer, mode, setMode, power, cadence, heartRate, heartRateConnected, steps }: CurrentTrainingTileData) => {
+  const [zen, setZen] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenAvailable, setFullscreenAvailable] = useState(false);
+  const [viewError, setViewError] = useState<string | null>(null);
+  const sessionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    setFullscreenAvailable(!!document.fullscreenEnabled && !!sessionRef.current?.requestFullscreen);
+    const changed = () => setFullscreen(document.fullscreenElement === sessionRef.current);
+    document.addEventListener("fullscreenchange", changed);
+    return () => document.removeEventListener("fullscreenchange", changed);
+  }, []);
+  async function toggleFullscreen() {
+    try {
+      setViewError(null);
+      if (document.fullscreenElement === sessionRef.current) await document.exitFullscreen();
+      else await sessionRef.current?.requestFullscreen();
+    } catch {
+      setViewError("Fullscreen unavailable. You can continue in this view.");
+    }
+  }
+  useEffect(() => {
+    // Let the existing completion summary outside this section remain visible.
+    if (mode !== "finished") return;
+    setZen(false);
+    if (typeof document !== "undefined" && document.fullscreenElement === sessionRef.current) {
+      void document.exitFullscreen().catch(() => setViewError("Exit fullscreen to view your workout summary."));
+    }
+  }, [mode]);
   const [remaining, setRemaining] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [stepIndex, setStepIndex] = useState(0);
@@ -309,11 +338,44 @@ export const CurrentTrainingTile = ({ recording, trainer, mode, setMode, power, 
   });
 
   return (
-    <section id="session" className="section">
+    <section id="session" ref={sessionRef} className={`section workout-view${zen ? " zen-view" : ""}${commandError || mode === "unknown" ? " has-control-error" : ""}`} aria-label="Active workout">
+      <div className="workout-view-toolbar">
+        <div className="workout-view-toggle" role="group" aria-label="Workout view">
+          <button type="button" aria-pressed={!zen} onClick={() => setZen(false)}>Standard</button>
+          <button type="button" aria-pressed={zen} onClick={() => setZen(true)}>Zen</button>
+        </div>
+        {zen && <span className="zen-state">{mode === "running" ? "LIVE SESSION" : mode === "paused" ? "PAUSED" : mode === "finished" ? "COMPLETE" : "STATE UNCONFIRMED"}</span>}
+        {fullscreenAvailable && <button type="button" className="secondary" onClick={() => void toggleFullscreen()}>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</button>}
+      </div>
+      {viewError && <p role="alert" className="connection-error">{viewError}</p>}
       {operation ? <p role="status">{operation} · waiting for trainer confirmation</p> : null}
       {mode === "unknown" ? <p role="status">Trainer state unknown</p> : null}
       {commandError ? <p className="connection-error" role="alert">{commandError}</p> : null}
-      <div className="live-session-layout">
+      {zen ? <>
+        <div className="zen-intervals">
+          <div><small>CURRENT · {current ? `${stepIndex + 1} / ${stepsRef.current.length}` : "—"}</small><strong>{current?.label ?? "Workout complete"}</strong></div>
+          <div><small>UP NEXT</small><strong>{current && stepsRef.current[stepIndex + 1] ? `${stepsRef.current[stepIndex + 1].label} · ${stepsRef.current[stepIndex + 1].watts} W` : "No more intervals"}</strong></div>
+        </div>
+        <div className="zen-metrics">
+          <div className="zen-power"><small>ACTUAL POWER</small><strong>{power ?? "—"}<i>W</i></strong></div>
+          <div className="zen-countdown"><small>INTERVAL REMAINING</small><strong>{current ? fmt(remaining) : mode === "finished" ? "00:00" : "—:—"}</strong></div>
+          <div className="zen-target"><small>TARGET POWER</small><strong>{current?.watts ?? "—"}<i>W</i></strong></div>
+          <div><small>CADENCE</small><strong>{cadence ?? "—"}<i>RPM</i></strong></div>
+          <div><small>HEART RATE</small><strong>{heartRateConnected ? heartRate ?? "—" : "—"}<i>BPM</i></strong></div>
+        </div>
+        <div className="zen-progress">
+          <div><span>WORKOUT PROGRESS</span><span>{fmt(workoutRemaining)} remaining</span></div>
+          <progress aria-label="Workout progress" max={Math.max(1, totalSeconds)} value={Math.min(elapsed, totalSeconds)} />
+        </div>
+        <div className="zen-actions">
+          <div className="zen-adjust" role="group" aria-label="Adjust target power">
+            <button className="secondary" aria-label="Decrease target by 5 watts" disabled={!!operation || !current || (mode !== "running" && mode !== "paused")} onClick={() => adjustCurrentTarget(-5)}>−5 W</button>
+            <button className="secondary" aria-label="Increase target by 5 watts" disabled={!!operation || !current || (mode !== "running" && mode !== "paused")} onClick={() => adjustCurrentTarget(5)}>+5 W</button>
+          </div>
+          {mode === "running" ? <button className="secondary" disabled={!!operation} onClick={() => void pause()}>Pause</button> : mode === "paused" ? <button className="primary" disabled={!!operation} onClick={() => void resume()}>Resume</button> : null}
+          <button className="stop" disabled={mode === "idle" || operation === "Stopping"} onClick={() => void stop()}>Stop session</button>
+        </div>
+      </> : <div className="live-session-layout">
         <aside className="workout-step-sidebar" aria-label="Workout steps">
           <div className="workout-step-sidebar-heading">
             <span className="eyebrow">WORKOUT PLAN</span>
@@ -392,7 +454,7 @@ export const CurrentTrainingTile = ({ recording, trainer, mode, setMode, power, 
       </div>
       <ShortcutsTile />
         </div>
-      </div>
+      </div>}
     </section>
   );
 }
