@@ -2,10 +2,12 @@ import { SetStateAction, useEffect, useRef, useState } from 'react';
 import { Mode, Step } from '../utils/types';
 import { fmt, segmentDurationSeconds } from '../utils/utils';
 import { Trainer } from '../connections/ftms/shared';
+import { RecordingActions } from '../recording/useWorkoutRecording';
 import { ShortcutsTile } from './ShortcutsTile';
 
 export interface CurrentTrainingTileData {
   trainer: Trainer;
+  recording?: RecordingActions;
   mode: Mode;
   power: number | null;
   cadence: number | null;
@@ -15,7 +17,7 @@ export interface CurrentTrainingTileData {
   steps: Step[] | undefined;
 }
 
-export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, heartRate, heartRateConnected, steps }: CurrentTrainingTileData) => {
+export const CurrentTrainingTile = ({ recording, trainer, mode, setMode, power, cadence, heartRate, heartRateConnected, steps }: CurrentTrainingTileData) => {
   const [remaining, setRemaining] = useState(0);
   const [elapsed, setElapsed] = useState(0);
   const [stepIndex, setStepIndex] = useState(0);
@@ -65,6 +67,7 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
   function controlFailed(error: unknown, version: number) {
     if (version !== commandVersion.current) return;
     clearTimer();
+    recording?.interrupt("control-error");
     setMode("unknown");
     setCommandError(`${error instanceof Error ? error.message : "Trainer command failed."} Trainer state is not confirmed. Stop the trainer before continuing.`);
   }
@@ -86,6 +89,7 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
       if (version !== commandVersion.current) return;
       await sendTarget(nextSteps[0].watts);
       if (version !== commandVersion.current) return;
+      recording?.start(nextSteps);
       setMode("running");
       startWorkoutTimer();
     } catch (error) {
@@ -120,6 +124,7 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
     );
 
     stepsRef.current = nextSteps;
+    recording?.target(nextWatts);
     refreshTarget(value => value + 1);
 
     // If paused, the new target will be sent when resuming.
@@ -147,6 +152,7 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
     setStepIndex(nextIndex);
     setRemaining(remainingRef.current);
 
+    recording?.interval(nextIndex, next.watts, "skip");
     const version = commandVersion.current;
     void sendTarget(next.watts).catch(error => controlFailed(error, version));
   }
@@ -181,6 +187,7 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
       setStepIndex(nextIndex);
       setRemaining(remainingRef.current);
 
+      recording?.interval(nextIndex, next.watts, "advance");
       const version = commandVersion.current;
       void sendTarget(next.watts).catch(error => controlFailed(error, version));
     }, 1000);
@@ -188,6 +195,7 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
 
   async function pause() {
     if (operationRef.current || mode !== "running") return;
+    recording?.pause();
     const version = startOperation("Pausing");
     clearTimer();
     try {
@@ -207,6 +215,7 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
       if (version !== commandVersion.current) return;
       await sendTarget(stepsRef.current[stepIndexRef.current].watts);
       if (version !== commandVersion.current) return;
+      recording?.resume();
       setMode("running");
       setCommandError(null);
       startWorkoutTimer();
@@ -216,12 +225,14 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
   }
   async function stop(completed = false) {
     if (operationRef.current === "Stopping") return;
+    recording?.stopping(completed);
     const version = startOperation("Stopping");
     clearTimer();
     try {
       await trainer.stop();
       if (version !== commandVersion.current) return;
       setCommandError(null);
+      recording?.finish(completed ? "completed" : "manually-ended");
       if (completed) {
         setMode("finished");
         return;
@@ -246,6 +257,7 @@ export const CurrentTrainingTile = ({ trainer, mode, setMode, power, cadence, he
         operationRef.current = null;
         setOperation(null);
         clearTimer();
+        recording?.interrupt("disconnect");
         setMode("unknown");
         setCommandError("Trainer disconnected; resistance is unknown. Reconnect and Stop before continuing.");
       }

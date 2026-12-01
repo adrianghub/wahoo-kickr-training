@@ -1,0 +1,1 @@
+{"name":"strava-local","private":true,"type":"module","scripts":{"start":"node server.mjs","test":"node --test test/*.test.mjs"},"engines":{"node":">=22"},"devDependencies":{"@garmin/fitsdk":"^21.222.0"}}

@@ -8,7 +8,15 @@ import { FtpTestTile } from './tiles/FtpTestTile';
 import { ConnectTrainerPopUp } from './tiles/ConnectTrainerPopUp';
 import { CurrentTrainingTile } from './tiles/CurrentTrainingTile';
 import { useHeartRateMonitor } from './connections/useHeartRateMonitor';
+import { WorkoutHistoryTile } from './tiles/WorkoutHistoryTile';
+import { useWorkoutRecording } from './recording/useWorkoutRecording';
 import { useFtmsTrainer } from './connections/ftms/useFtmsTrainer';
+
+import type { WorkoutSession } from './utils/workoutSession';
+import { StravaPanel } from './strava/StravaPanel';
+import { StravaClient, UploadQueue, indexedQueueStorage } from './strava/client';
+import { exportWorkoutSession } from '../packages/fit-export/src/index';
+import { WorkoutSummary } from './tiles/WorkoutSummary';
 
 const initial: Workout = {
   name: "5 × 4 min intervals",
@@ -20,9 +28,30 @@ const initial: Workout = {
 };
 
 export default function App() {
+  const [, redrawUploads] = useState(0);
+  const [stravaClient] = useState(() => new StravaClient());
+  const [uploads] = useState(() => {
+    let preference: Storage | undefined;
+    try { preference = window.localStorage; } catch { /* Disabled by default if unavailable. */ }
+    return new UploadQueue(indexedQueueStorage(), stravaClient, exportWorkoutSession, () => redrawUploads(n => n + 1), preference);
+  });
+  // Recording notifications and upload polling must stay active when Connections is closed.
+  useEffect(() => {
+    const listener = (event: Event) => {
+      void uploads.finalized((event as CustomEvent<WorkoutSession>).detail).catch(() => {
+        uploads.storageError = 'Could not queue the saved workout. Retry from workout history.';
+        redrawUploads(n => n + 1);
+      });
+    };
+    window.addEventListener('workout-session-finalized', listener);
+    const timer = window.setInterval(() => {
+      for (const item of uploads.items) if (item.status === 'processing') void uploads.retry(item.id);
+    }, 5000);
+    return () => { window.removeEventListener('workout-session-finalized', listener); window.clearInterval(timer); };
+  }, [uploads]);
   const { trainer } = useFtmsTrainer();
   const { heartRate, heartRateConnected, heartRateMonitor } = useHeartRateMonitor();
-  const [showConnectionDialog, setShowConnectionDialog] = useState(true);
+  const [showConnectionDialog, setShowConnectionDialog] = useState(false);
   const [trainerConnected, setTrainerConnected] = useState(trainer.connected);
   const [ftpHistory, setFtpHistory] = useState<number[]>(() => {
     try {
@@ -56,6 +85,11 @@ export default function App() {
     if (selectedWorkout === WorkoutType.TEMPLATE) return templateSteps;
     return getTestSteps(testKind, ftp);
   }, [ftp, selectedWorkout, testKind, templateSteps, workout]);
+
+  const recordingName = selectedWorkout === WorkoutType.INTERVAL ? workout.name
+    : selectedWorkout === WorkoutType.TEMPLATE ? templates.find(template => template.id === selectedTemplate)?.name ?? 'Workout'
+    : `FTP test (${testKind})`;
+  const recording = useWorkoutRecording(trainer, heartRateMonitor, recordingName, ftp);
 
   useEffect(() => {
     const unsubscribe = trainer.onConnectionChange(connected => {
@@ -103,7 +137,7 @@ export default function App() {
           heartRateConnected={heartRateConnected}
           heartRateMonitor={heartRateMonitor}
           onClose={() => setShowConnectionDialog(false)}
-        />
+        ><StravaPanel queue={uploads} client={stravaClient} /></ConnectTrainerPopUp>
       ) : null}
       <header className="topbar">
         <div><div className="eyebrow">INDOOR CYCLING · ERG CONTROL</div><h1>KICKR <span>INTERVAL COACH</span></h1></div>
@@ -124,9 +158,10 @@ export default function App() {
             </div>
             <button className="secondary" onClick={() => setShowConnectionDialog(true)}>Connections</button>
           </div>
-        ) : null}
+        ) : <button className="secondary" onClick={() => setShowConnectionDialog(true)}>Connections</button>}
       </header>
 
+      {recording.summary && <WorkoutSummary session={recording.summary} queue={uploads} onDismiss={recording.dismissSummary} />}
       {mode === "idle" ? (
         <>
           <WorkoutTemplatesTile templates={templates} selected={selectedTemplate} onSelect={setSelectedTemplate} connected={trainer.connected} onStart={() => startWorkout(WorkoutType.TEMPLATE)} longRideHours={longRideHours} onLongRideHoursChange={setLongRideHours} />
@@ -135,10 +170,11 @@ export default function App() {
         </>
       ) : (
         <>
-          <CurrentTrainingTile trainer={trainer} mode={mode} power={power} cadence={cadence} heartRate={heartRate} heartRateConnected={heartRateConnected} setMode={setMode} steps={trainingSteps} />
+          <CurrentTrainingTile recording={recording.actions} trainer={trainer} mode={mode} power={power} cadence={cadence} heartRate={heartRate} heartRateConnected={heartRateConnected} setMode={setMode} steps={trainingSteps} />
         </>
       )
       }
+      <WorkoutHistoryTile onDelete={async id => { await uploads.discard(id); await recording.remove(id); }} queue={uploads} sessions={recording.sessions} error={recording.error} retry={() => void recording.retry()} />
     </main >
   );
 }

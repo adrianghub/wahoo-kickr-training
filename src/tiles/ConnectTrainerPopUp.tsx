@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { HeartRateMonitor, Trainer } from '../connections/ftms/shared';
 
 export interface ConnectTrainerPopUpData {
@@ -7,6 +7,7 @@ export interface ConnectTrainerPopUpData {
   heartRateConnected: boolean;
   heartRateMonitor: HeartRateMonitor;
   onClose: () => void;
+  children?: ReactNode;
 }
 
 export const ConnectTrainerPopUp = ({
@@ -14,7 +15,8 @@ export const ConnectTrainerPopUp = ({
   heartRate,
   heartRateConnected,
   heartRateMonitor,
-  onClose
+  onClose,
+  children
 }: ConnectTrainerPopUpData) => {
   const [trainerConnecting, setTrainerConnecting] = useState(false);
   const [heartRateConnecting, setHeartRateConnecting] = useState(false);
@@ -47,10 +49,11 @@ export const ConnectTrainerPopUp = ({
 
   return (
     <div className="connect-dialog-overlay">
-      <div className="connect-dialog-content">
+      <div className="connect-dialog-content" role="dialog" aria-modal="true" aria-labelledby="connections-title">
+        <h1 id="connections-title">Connections</h1>
         <div className="connection-section">
           <div className="eyebrow">REQUIRED</div>
-          <h1 style={{ paddingBottom: "6px" }}>Trainer connection</h1>
+          <h2>Trainer connection</h2>
           <span>{trainer.connected ? 'KICKR is connected and ready.' : "Connect your Wahoo KICKR CORE 2 to control resistance and receive cycling data."}</span>
           <div className="connection-row">
             <span className={`connection-status ${trainer.connected ? 'is-connected' : ''}`}>
@@ -84,13 +87,15 @@ export const ConnectTrainerPopUp = ({
               )}
             </div>
           </div>
-          <small className="connection-hint">You can skip this and connect it later. Trainer connection is required; heart rate is not.</small>
+          <small className="connection-hint">You can skip this and connect it later. A trainer is required only to start a workout.</small>
         </div>
+
+        {children && <><div className="connection-divider" />{children}</>}
 
         {error ? <p className="connection-error" role="alert">{error}</p> : null}
 
         <div className="connection-footer">
-          <button className="primary" onClick={onClose} disabled={!trainer.connected}>Continue</button>
+          <button className={trainer.connected ? "primary" : "secondary"} onClick={onClose}>Done</button>
         </div>
       </div>
     </div>
