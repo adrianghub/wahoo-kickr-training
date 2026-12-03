@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 
 // Only the built application shell is precached. Never cache API/OAuth traffic.
 const assets = (await readdir('dist/assets')).filter(name => /\.(js|css)$/.test(name)).map(name => `assets/${name}`);
-const files = ['index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', ...assets];
+const files = ['index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', ...assets];
 const hash = createHash('sha256');
 for (const file of files) hash.update(file).update(await readFile(`dist/${file}`));
 const version = hash.digest('hex').slice(0, 16);

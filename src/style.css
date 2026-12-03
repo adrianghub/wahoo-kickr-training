@@ -1139,61 +1139,133 @@ kbd {
 .workout-view-toggle button { min-height:44px; padding:10px 20px; border-radius:8px; background:transparent; color:#aabdb1; }
 .workout-view-toggle button[aria-pressed="true"] { background:#a4e4b1; color:#102218; }
 .workout-view button:focus-visible { outline:3px solid #eef4ef; outline-offset:3px; }
-.workout-view:fullscreen { overflow:auto; background:#101715; padding:24px; margin:0; }
-.zen-view { position:fixed; inset:0; z-index:40; margin:0; padding:clamp(16px,3vw,36px); height:100dvh; overflow:auto; background:radial-gradient(ellipse at 85% 0%,#1d3329,transparent 65%),#101715; display:flex; flex-direction:column; gap:clamp(12px,2vh,20px); }
+.workout-view:fullscreen { overflow:auto; background:#101715; margin:0; }
+
+/* Zen takes the whole viewport: calm, centered, one hero at a time. The glow
+   sits behind the hero (50% 40%) instead of in a corner so the stage reads
+   as centered. */
+.zen-view {
+  position:fixed; inset:0; z-index:40; margin:0;
+  padding:clamp(14px,2.2vh,30px) clamp(20px,4vw,60px);
+  height:100dvh; overflow:auto;
+  background:
+    radial-gradient(ellipse 120% 75% at 50% 40%,#1c3227 0%,rgba(28,50,39,0) 62%),
+    radial-gradient(ellipse 160% 120% at 50% 115%,#16241d 0%,rgba(22,36,29,0) 55%),
+    #101715;
+  display:flex; flex-direction:column; gap:clamp(10px,1.6vh,18px);
+}
 .zen-view .workout-view-toolbar { margin:0; flex-shrink:0; }
-.zen-state,.zen-view small,.zen-progress { font-family:'DM Mono',monospace; color:#91a59a; font-size:12px; letter-spacing:.08em; }
-.zen-state { margin-left:auto; }
+.zen-view small { font-family:'DM Mono',monospace; color:#91a59a; }
+.zen-view .screen-wake-toggle { font-size:11px; min-height:40px; opacity:.85; }
+.zen-state { margin-left:auto; font-family:'DM Mono',monospace; color:#c3ddd0; letter-spacing:.16em; font-weight:500; }
 .zen-view > p { margin:0; padding:10px 14px; border:1px solid #a4774d; border-radius:8px; background:#35271c; color:#ffe0b9; flex-shrink:0; }
-.zen-intervals { display:grid; grid-template-columns:1fr 1fr; gap:24px; padding-bottom:16px; border-bottom:1px solid #33463b; }
+
+/* Current/next banner — centered, quiet, easy to scan. */
+.zen-intervals {
+  display:grid;
+  grid-template-columns:auto auto;
+  justify-content:center;
+  align-items:baseline;
+  column-gap:clamp(28px,6vw,72px);
+  text-align:center;
+}
 .zen-intervals > div { min-width:0; }
-.zen-intervals small { display:block; margin-bottom:6px; }
-.zen-intervals strong { display:block; font-size:clamp(17px,2.4vw,27px); overflow-wrap:anywhere; }
-.zen-intervals > div:last-child strong { color:#aabdb1; font-weight:400; }
-.zen-metrics { display:grid; grid-template-columns:1.15fr 1fr 1fr; gap:16px 28px; align-content:center; flex:1; }
-.zen-metrics > div { min-width:0; }
-.zen-metrics small { display:block; }
-.zen-metrics strong { display:block; font-family:'Space Grotesk',sans-serif; font-variant-numeric:tabular-nums; font-size:clamp(42px,6.6vw,80px); line-height:1.1; letter-spacing:-.04em; }
-.zen-metrics i { font:400 16px 'DM Mono',monospace; color:#91a59a; margin-left:8px; letter-spacing:0; }
-.zen-metrics .zen-power { grid-column:1 / 3; }
-.zen-metrics .zen-power strong { font-size:clamp(80px,13vw,164px); color:#b8efc5; }
-.zen-metrics .zen-countdown { align-self:center; }
-.zen-metrics .zen-countdown strong { font-size:clamp(44px,7vw,88px); }
-.zen-progress > div { display:flex; justify-content:space-between; gap:12px; margin-bottom:10px; }
-.zen-progress progress { display:block; width:100%; height:7px; border:0; border-radius:8px; overflow:hidden; background:#293a30; accent-color:#a4e4b1; }
-.zen-progress progress::-webkit-progress-bar { background:#293a30; }
-.zen-progress progress::-webkit-progress-value { background:#a4e4b1; }
-.zen-actions { position:sticky; bottom:0; background:#101715; display:flex; align-items:center; gap:12px; padding-top:12px; flex-shrink:0; }
-.zen-actions button { min-height:52px; min-width:100px; font-size:18px; }
+.zen-intervals small { display:block; margin-bottom:6px; font-size:11px; letter-spacing:.16em; }
+.zen-intervals strong { display:block; font-family:'Space Grotesk',sans-serif; font-size:clamp(18px,2.6vw,30px); overflow-wrap:anywhere; }
+.zen-intervals > div:last-child strong { color:#aabdb1; font-weight:400; font-size:clamp(14px,1.9vw,21px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+/* Metrics stage: countdown hero on top, actual power centered, cadence / heart
+   flanking symmetrically, target tucked under power. The DOM order stays
+   power, countdown, target, cadence, heart; grid areas place them visually. */
+.zen-metrics {
+  display:grid;
+  flex:1;
+  grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);
+  grid-template-areas:
+    "countdown countdown countdown"
+    "cadence   power     heart"
+    ".         target    .";
+  column-gap:clamp(20px,4vw,52px);
+  row-gap:clamp(6px,1.4vh,14px);
+  align-content:center;
+  justify-items:center;
+  width:100%;
+  max-width:1180px;
+  margin:0 auto;
+}
+.zen-metrics > div { min-width:0; text-align:center; }
+.zen-metrics small { display:block; margin-bottom:clamp(4px,1vh,10px); font-size:11px; letter-spacing:.16em; }
+.zen-metrics strong { display:block; font-family:'Space Grotesk',sans-serif; font-variant-numeric:tabular-nums; line-height:1.02; letter-spacing:-.045em; }
+.zen-metrics i { font-style:normal; font-family:'DM Mono',monospace; color:#91a59a; letter-spacing:0; font-size:clamp(13px,2.2vh,20px); margin-left:8px; }
+
+.zen-metrics .zen-countdown { grid-area:countdown; }
+.zen-metrics .zen-countdown strong { font-size:clamp(96px,22vh,200px); font-weight:600; color:#f1f6f2; }
+
+.zen-metrics .zen-power { grid-area:power; }
+.zen-metrics .zen-power strong { font-size:clamp(72px,14vh,140px); font-weight:600; color:#b8efc5; text-shadow:0 0 56px rgba(148,231,171,.22); }
+.zen-metrics .zen-power i { color:#8fd8a0; font-size:clamp(20px,3.2vh,34px); }
+
+.zen-metrics > div:nth-child(3) { grid-area:target; }
+.zen-metrics > div:nth-child(3) strong { font-size:clamp(32px,6vh,58px); font-weight:500; color:#cfe0d4; }
+
+.zen-metrics > div:nth-child(4) { grid-area:cadence; }
+.zen-metrics > div:nth-child(5) { grid-area:heart; }
+.zen-metrics > div:nth-child(4) strong,
+.zen-metrics > div:nth-child(5) strong { font-size:clamp(42px,8.5vh,84px); font-weight:500; color:#eef4ef; }
+
+.zen-progress { flex-shrink:0; padding-top:clamp(6px,1vh,12px); }
+.zen-progress > div { display:flex; justify-content:space-between; gap:12px; margin-bottom:8px; font-family:'DM Mono',monospace; font-size:11px; letter-spacing:.12em; color:#91a59a; }
+.zen-progress > div span:last-child { color:#b7ccc0; }
+.zen-progress progress { display:block; width:100%; height:8px; border:0; border-radius:999px; overflow:hidden; background:#24362c; accent-color:#a4e4b1; }
+.zen-progress progress::-webkit-progress-bar { background:#24362c; }
+.zen-progress progress::-webkit-progress-value { background:linear-gradient(90deg,#6fbf87,#a4e4b1); border-radius:999px; }
+
+.zen-actions { position:sticky; bottom:0; background:linear-gradient(to top,#131b18 58%,rgba(19,27,24,0)); display:flex; align-items:center; gap:12px; padding-top:clamp(12px,2vh,20px); flex-shrink:0; }
+.zen-actions button { min-height:52px; min-width:108px; font-size:17px; }
 .zen-adjust { display:flex; gap:10px; margin-right:auto; }
-.zen-actions .stop { min-width:160px; }
+.zen-actions .stop { min-width:168px; }
 @media (max-height:550px) and (min-width:650px) {
-  .zen-view { padding:12px 20px; gap:10px; }
-  .zen-intervals { padding-bottom:8px; }
-  .zen-intervals small { margin-bottom:3px; }
-  .zen-metrics { gap:8px 24px; }
-  .zen-metrics .zen-power strong { font-size:90px; }
-  .zen-metrics strong { font-size:46px; }
-  .zen-metrics .zen-countdown strong { font-size:54px; }
-  .zen-progress > div { margin-bottom:6px; }
-  .zen-actions { padding-top:6px; }
-  .zen-actions button { min-height:48px; }
-  .zen-view.has-control-error { gap:6px; }
+  .zen-view { padding:10px 28px; gap:8px; }
+  .workout-view-toggle button { min-height:38px; padding:8px 16px; }
+  .zen-intervals { column-gap:clamp(20px,4vw,40px); }
+  .zen-intervals small { margin-bottom:2px; font-size:10px; }
+  .zen-intervals strong { font-size:clamp(15px,2.4vh,20px); }
+  .zen-intervals > div:last-child strong { font-size:clamp(12px,1.9vh,16px); }
+  .zen-metrics { row-gap:2px; column-gap:clamp(16px,3vw,36px); }
+  .zen-metrics small { margin-bottom:2px; font-size:10px; }
+  .zen-metrics .zen-countdown strong { font-size:clamp(64px,19vh,132px); }
+  .zen-metrics .zen-power strong { font-size:clamp(52px,13vh,92px); }
+  .zen-metrics > div:nth-child(4) strong,
+  .zen-metrics > div:nth-child(5) strong { font-size:clamp(38px,9vh,64px); }
+  .zen-metrics > div:nth-child(3) strong { font-size:clamp(28px,6vh,46px); }
+  .zen-metrics i { font-size:clamp(12px,1.8vh,16px); }
+  .zen-progress { padding-top:4px; }
+  .zen-actions { padding-top:8px; }
+  .zen-actions button { min-height:44px; min-width:96px; font-size:15px; }
+  .zen-view.has-control-error { gap:4px; }
   .zen-view.has-control-error > p { padding:6px 10px; }
-  .zen-view.has-control-error .zen-metrics .zen-power strong { font-size:62px; }
-  .zen-view.has-control-error .zen-metrics strong { font-size:34px; }
-  .zen-view.has-control-error .zen-metrics .zen-countdown strong { font-size:42px; }
-  .zen-view.has-control-error .zen-metrics { gap:6px 24px; }
+  .zen-view.has-control-error .zen-metrics { row-gap:0; }
+  .zen-view.has-control-error .zen-metrics .zen-countdown strong { font-size:clamp(52px,15vh,96px); }
+  .zen-view.has-control-error .zen-metrics .zen-power strong { font-size:clamp(44px,11vh,72px); }
+  .zen-view.has-control-error .zen-metrics > div:nth-child(4) strong,
+  .zen-view.has-control-error .zen-metrics > div:nth-child(5) strong { font-size:clamp(32px,7.5vh,52px); }
 }
 @media (max-width:649px) {
   .zen-state { display:none; }
-  .zen-metrics { gap:16px 10px; }
-  .zen-metrics .zen-power { grid-column:1 / 4; }
-  .zen-metrics .zen-countdown { grid-column:1 / 3; }
-  .zen-metrics strong { font-size:40px; }
+  .zen-view { padding:12px 14px; }
+  .zen-intervals { display:flex; flex-direction:column; gap:6px; align-items:center; }
+  .zen-intervals > div:last-child { display:none; }
+  .zen-intervals strong { font-size:clamp(16px,5vw,22px); }
+  .zen-metrics { grid-template-columns:1fr; grid-template-areas:"countdown" "power" "target" "cadence" "heart"; gap:clamp(6px,1.6vh,12px); }
+  .zen-metrics small { margin-bottom:2px; }
+  .zen-metrics .zen-countdown strong { font-size:clamp(64px,22vw,104px); }
+  .zen-metrics .zen-power strong { font-size:clamp(56px,20vw,96px); }
+  .zen-metrics > div:nth-child(4) strong,
+  .zen-metrics > div:nth-child(5) strong { font-size:clamp(34px,12vw,52px); }
+  .zen-metrics > div:nth-child(3) strong { font-size:clamp(26px,9vw,42px); }
   .zen-actions { flex-wrap:wrap; }
+  .zen-actions button { flex:1; min-width:0; min-height:46px; }
   .zen-adjust { width:100%; }
-  .zen-actions button { flex:1; min-width:0; }
 }
 
 .screen-wake-toggle { display:flex; align-items:center; gap:8px; color:#aabdb1; font-size:12px; min-height:44px; cursor:pointer; }
