@@ -3,6 +3,7 @@ import { Mode, Step } from '../utils/types';
 import { fmt, segmentDurationSeconds } from '../utils/utils';
 import { Trainer } from '../connections/ftms/shared';
 import { RecordingActions } from '../recording/useWorkoutRecording';
+import { useScreenWakeLock } from '../utils/useScreenWakeLock';
 import { ShortcutsTile } from './ShortcutsTile';
 
 export interface CurrentTrainingTileData {
@@ -18,6 +19,7 @@ export interface CurrentTrainingTileData {
 }
 
 export const CurrentTrainingTile = ({ recording, trainer, mode, setMode, power, cadence, heartRate, heartRateConnected, steps }: CurrentTrainingTileData) => {
+  const screenWake = useScreenWakeLock(mode === "running" || mode === "paused");
   const [zen, setZen] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenAvailable, setFullscreenAvailable] = useState(false);
@@ -338,15 +340,17 @@ export const CurrentTrainingTile = ({ recording, trainer, mode, setMode, power, 
   });
 
   return (
-    <section id="session" ref={sessionRef} className={`section workout-view${zen ? " zen-view" : ""}${commandError || mode === "unknown" ? " has-control-error" : ""}`} aria-label="Active workout">
+    <section id="session" ref={sessionRef} className={`section workout-view${zen ? " zen-view" : ""}${commandError || mode === "unknown" || (screenWake.enabled && (screenWake.status === "unavailable" || screenWake.status === "released")) ? " has-control-error" : ""}`} aria-label="Active workout">
       <div className="workout-view-toolbar">
         <div className="workout-view-toggle" role="group" aria-label="Workout view">
           <button type="button" aria-pressed={!zen} onClick={() => setZen(false)}>Standard</button>
           <button type="button" aria-pressed={zen} onClick={() => setZen(true)}>Zen</button>
         </div>
         {zen && <span className="zen-state">{mode === "running" ? "LIVE SESSION" : mode === "paused" ? "PAUSED" : mode === "finished" ? "COMPLETE" : "STATE UNCONFIRMED"}</span>}
+        <label className="screen-wake-toggle"><input type="checkbox" checked={screenWake.enabled} onChange={event => screenWake.setEnabled(event.target.checked)} />Keep screen on{screenWake.status === "on" ? " · on" : ""}</label>
         {fullscreenAvailable && <button type="button" className="secondary" onClick={() => void toggleFullscreen()}>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</button>}
       </div>
+      {screenWake.enabled && (mode === "running" || mode === "paused") && (screenWake.status === "unavailable" || screenWake.status === "released") && <p className="screen-wake-notice" role="status">Screen may sleep — keep this app visible or adjust device settings. <button className="secondary" onClick={screenWake.retry}>Retry screen lock</button></p>}
       {viewError && <p role="alert" className="connection-error">{viewError}</p>}
       {operation ? <p role="status">{operation} · waiting for trainer confirmation</p> : null}
       {mode === "unknown" ? <p role="status">Trainer state unknown</p> : null}

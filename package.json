@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:strava": "node scripts/dev-strava.mjs",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/build-sw.mjs",
     "preview": "vite preview",
     "test": "node --import ./tests/register.mjs --test tests/*.test.mjs"
   },
