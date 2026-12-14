@@ -8,10 +8,10 @@ export class StravaClient {
   async status(): Promise<Status> {
     const result = await this.request('/status'); this.csrf = result.csrf; return result;
   }
-  private async request(path: string, body?: Uint8Array, post = false) {
+  private async request(path: string, body?: Uint8Array, post = false, extraHeaders: Record<string, string> = {}) {
     const response = await fetch(this.base + path, {
       method: post ? 'POST' : 'GET', credentials: 'omit',
-      headers: post ? { 'X-Strava-CSRF': this.csrf, 'Content-Type': body ? 'application/octet-stream' : 'application/json' } : {},
+      headers: post ? { 'X-Strava-CSRF': this.csrf, 'Content-Type': body ? 'application/octet-stream' : 'application/json', ...extraHeaders } : {},
       body: body ? new Blob([new Uint8Array(body)]) : undefined,
     });
     const data = await response.json();
@@ -20,10 +20,16 @@ export class StravaClient {
   }
   async authorize(): Promise<string> { await this.status(); return (await this.request('/authorize', undefined, true)).url; }
   async disconnect() { await this.status(); await this.request('/disconnect', undefined, true); }
-  async upload(id: string, bytes: Uint8Array, retryFailed = false): Promise<Upload> { await this.status(); return this.request(`/uploads/${encodeURIComponent(id)}${retryFailed ? "?retry=1" : ""}`, bytes, true); }
+  async upload(id: string, bytes: Uint8Array, retryFailed = false, meta?: { name?: string; description?: string }): Promise<Upload> {
+    await this.status();
+    const headers: Record<string, string> = {};
+    if (meta?.name) headers['X-Strava-Name'] = meta.name;
+    if (meta?.description) headers['X-Strava-Description'] = meta.description;
+    return this.request(`/uploads/${encodeURIComponent(id)}${retryFailed ? "?retry=1" : ""}`, bytes, true, headers);
+  }
   async poll(id: string): Promise<Upload> { await this.status(); return this.request(`/uploads/${encodeURIComponent(id)}/poll`, undefined, true); }
 }
-export interface Pending { remoteId?: string; id: string; name: string; session?: WorkoutSession; status: string; message?: string }
+export interface Pending { remoteId?: string; id: string; name: string; description?: string; session?: WorkoutSession; status: string; message?: string }
 export interface QueueStorage { load(): Promise<Pending[]>; save(items: Pending[]): Promise<void> }
 export function indexedQueueStorage(): QueueStorage {
   const open = () => new Promise<IDBDatabase>((resolve, reject) => {
@@ -99,17 +105,24 @@ export class UploadQueue {
     if (!await this.save()) { Object.assign(item, previous); this.changed(); throw new Error('Could not remove the pending upload. Recording kept; retry deletion.'); }
   }
   isBusy(id: string) { return this.busy.has(id); }
-  async uploadSession(session: WorkoutSession) {
-    await this.finalized(session, false);
-    await this.retry(session.id);
+  async uploadSession(session: WorkoutSession, meta?: { name?: string; description?: string }) {
+    const updated = await this.finalized(session, false, meta);
+    if (updated) await this.retry(session.id);
   }
-  async finalized(session: WorkoutSession, automatic = true) {
+  async finalized(session: WorkoutSession, automatic = true, meta?: { name?: string; description?: string }) {
     await this.ready;
-    if (!isFinalized(session)) return;
+    if (!isFinalized(session)) return false;
     const isNew = !this.items.some(i => i.id === session.id);
-    if (isNew) this.items.push({ id: session.id, name: session.name, session, status: 'pending' });
-    if (!await this.save()) return;
-    if (isNew && automatic && this.auto && session.status !== 'interrupted') await this.retry(session.id, false);
+    if (isNew) this.items.push({ id: session.id, name: meta?.name ?? session.name, description: meta?.description, session, status: 'pending' });
+    else if (meta) {
+      const item = this.items.find(i => i.id === session.id);
+      if (item) { if (meta.name !== undefined) item.name = meta.name; if (meta.description !== undefined) item.description = meta.description; }
+    }
+    if (!await this.save()) return false;
+    // Only fully-completed sessions auto-upload. Stopped-early workouts and
+// free rides (manually-ended) stay local until the user explicitly uploads.
+if (isNew && automatic && this.auto && session.status === 'completed') await this.retry(session.id, false);
+    return true;
   }
   async retry(id: string, retryFailed = true) {
     await this.ready;
@@ -123,12 +136,19 @@ export class UploadQueue {
       else {
         if (!this.encoder) { item.status = 'encoder-unavailable'; item.message = 'FIT encoder unavailable. Activity retained for later upload.'; return; }
         const bytes = await this.encoder(item.session!);
-        result = await this.client.upload(id, bytes, retryFailed);
+        result = await this.client.upload(id, bytes, retryFailed, { name: item.name, description: item.description });
       }
       item.remoteId = result.id;
       item.status = result.status; item.message = result.message;
       if (item.status === 'complete') delete item.session;
     } catch (error) { if (item.status !== 'processing') item.status = 'retryable'; item.message = error instanceof Error ? error.message : 'Upload failed; activity retained.'; }
     finally { this.busy.delete(id); await this.save(); }
+  }
+  setActivityMeta(id: string, meta: { name?: string; description?: string }): Promise<boolean> {
+    const item = this.items.find(i => i.id === id);
+    if (!item) return Promise.resolve(false);
+    if (meta.name !== undefined) item.name = meta.name;
+    if (meta.description !== undefined) item.description = meta.description;
+    return this.save();
   }
 }

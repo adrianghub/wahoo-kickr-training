@@ -42,6 +42,23 @@ test('content duplicate polls canonical backend upload ID', async () => {
   assert.equal(queue.items[0].status, 'complete');
 });
 
+test('auto-upload only applies to completed sessions, not stopped-early or free rides', async () => {
+  let calls = 0;
+  const client = { upload: async id => { calls++; return { id, status: 'complete' }; } };
+  const queue = new UploadQueue(storage(), client, async () => fit);
+  queue.setAuto(true);
+  // Manually-ended (e.g. stopped-early workout or free ride) is queued but NOT auto-uploaded.
+  await queue.finalized({ ...session, status: 'manually-ended', events: session.events.map(e => ({...e, reason: 'manually-ended'})) });
+  assert.equal(queue.items[0].status, 'pending');
+  assert.equal(calls, 0);
+  // Explicit upload still works.
+  await queue.uploadSession(session); assert.equal(calls, 1);
+  // Completed auto-uploads.
+  const q2 = new UploadQueue(storage(), client, async () => fit);
+  q2.setAuto(true);
+  await q2.finalized(session); assert.equal(q2.items[0].status, 'complete'); assert.equal(calls, 2);
+});
+
 test('automatic preference survives reload; interrupted sessions require explicit upload', async () => {
   const preferences = new Map(); const preference = {getItem:key=>preferences.get(key) ?? null,setItem:(key,value)=>preferences.set(key,value)};
   let calls=0; const client={upload:async id=>{calls++;return {id,status:'complete'};}};

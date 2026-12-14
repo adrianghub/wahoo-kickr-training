@@ -18,6 +18,9 @@ type Command = {
 };
 
 export class FtmsTrainer implements Trainer {
+  private ready = false;
+  private connecting?: Promise<void>;
+  private bikeData?: BluetoothRemoteGATTCharacteristic;
   private device?: BluetoothDevice;
   private server?: BluetoothRemoteGATTServer;
   private controlPoint?: BluetoothRemoteGATTCharacteristic;
@@ -27,6 +30,9 @@ export class FtmsTrainer implements Trainer {
   private pending?: Command;
   private stopping = false;
   private handleDisconnected = () => {
+    this.ready = false;
+    this.bikeData?.removeEventListener("characteristicvaluechanged", this.handleBikeData);
+    this.bikeData = undefined;
     this.controlPoint?.removeEventListener("characteristicvaluechanged", this.handleControlResponse);
     this.server = undefined;
     this.controlPoint = undefined;
@@ -40,7 +46,7 @@ export class FtmsTrainer implements Trainer {
     this.notifyConnection(false);
   };
 
-  get connected() { return !!this.server?.connected; }
+  get connected() { return this.ready && !!this.server?.connected; }
 
   onConnectionChange(listener: (connected: boolean) => void) {
     this.connectionListeners.add(listener);
@@ -59,21 +65,44 @@ export class FtmsTrainer implements Trainer {
     };  
   }
 
-  async connect() {
-    if (!("bluetooth" in navigator)) {
-      throw new Error("Web Bluetooth is unavailable. Use a recent Chrome or Edge browser.");
+  async restoreConnection() {
+    let savedId: string | null;
+    try { savedId = localStorage.getItem('kickr.trainerId'); } catch { return; }
+    if (!savedId || !navigator.bluetooth?.getDevices) return;
+    const devices = await navigator.bluetooth.getDevices();
+    const remembered = devices.find(device => device.id === savedId);
+    if (!remembered || this.connecting || this.connected) return;
+    this.device = remembered;
+    await this.connect();
+  }
+
+  connect(): Promise<void> {
+    if (this.connected) return Promise.resolve();
+    if (!this.connecting) {
+      this.connecting = this.attach().catch(error => {
+        this.disconnect();
+        this.device = undefined;
+        throw error;
+      }).finally(() => { this.connecting = undefined; });
     }
-    // The chooser must be opened directly from a user click.
-    this.device = await navigator.bluetooth.requestDevice({
+    return this.connecting;
+  }
+
+  private async attach() {
+    if (!navigator.bluetooth) throw new Error("Web Bluetooth is unavailable. Use Chrome or Edge.");
+    const device = this.device ?? await navigator.bluetooth.requestDevice({
       filters: [{ services: [FTMS_SERVICE] }],
-      optionalServices: [FTMS_SERVICE]
     });
-    this.device.removeEventListener("gattserverdisconnected", this.handleDisconnected);
-    this.device.addEventListener("gattserverdisconnected", this.handleDisconnected);
-    this.server = await this.device.gatt!.connect();
-    const service = await this.server.getPrimaryService(FTMS_SERVICE);
+    this.device = device;
+    if (!device.gatt) throw new Error("The selected trainer does not expose a Bluetooth connection.");
+    const server = await device.gatt.connect();
+    this.server = server;
+    device.removeEventListener("gattserverdisconnected", this.handleDisconnected);
+    device.addEventListener("gattserverdisconnected", this.handleDisconnected);
+    const service = await server.getPrimaryService(FTMS_SERVICE);
 
     const bikeData = await service.getCharacteristic(INDOOR_BIKE_DATA);
+    this.bikeData = bikeData;
     await bikeData.startNotifications();
     bikeData.addEventListener("characteristicvaluechanged", this.handleBikeData);
 
@@ -94,6 +123,8 @@ export class FtmsTrainer implements Trainer {
     }
 
     await this.command(new Uint8Array([0x00])); // Request Control
+    this.ready = true;
+    try { localStorage.setItem("kickr.trainerId", device.id); } catch { /* Storage is optional. */ }
     this.notifyConnection(true);
   }
 
@@ -215,6 +246,16 @@ export class FtmsTrainer implements Trainer {
     await this.command(payload);
   }
 
+  async setTargetResistance(level: number) {
+    // FTMS Set Target Resistance Level: opcode 0x04 + one uint8 (0-100).
+    if (!Number.isFinite(level)) throw new Error("Invalid resistance level.");
+    const safeLevel = Math.max(0, Math.min(100, Math.round(level)));
+    const payload = new Uint8Array(2);
+    payload[0] = 0x04;
+    payload[1] = safeLevel;
+    await this.command(payload);
+  }
+
   async startOrResume() { await this.command(new Uint8Array([0x07])); }
   async pause() { await this.command(new Uint8Array([0x08, 0x02])); }
   async stop() {
@@ -229,6 +270,7 @@ export class FtmsTrainer implements Trainer {
 
   disconnect() {
     const device = this.device;
+    device?.removeEventListener("gattserverdisconnected", this.handleDisconnected);
     this.handleDisconnected();
     if (device?.gatt?.connected) device.gatt.disconnect();
   }

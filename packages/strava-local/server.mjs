@@ -40,7 +40,8 @@ export function createHandler(service, { origin = 'http://localhost:5173', port 
         if (size > 20 * 1024 * 1024) return json(413, { error: 'FIT exceeds 20 MiB.' });
         chunks.push(chunk);
       }
-      return json(200, await service.upload(match[1], Buffer.concat(chunks), url.searchParams.get('retry') === '1'));
+      const meta = { name: req.headers['x-strava-name'], description: req.headers['x-strava-description'] };
+      return json(200, await service.upload(match[1], Buffer.concat(chunks), url.searchParams.get('retry') === '1', meta));
     } catch (e) { return json(e.status || 500, { error: e.status ? e.message : 'Local service error; pending activity retained.' }); }
   };
 }

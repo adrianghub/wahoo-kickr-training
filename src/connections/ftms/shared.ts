@@ -5,12 +5,16 @@ export interface Trainer {
   readonly connected: boolean;
 
   connect(): void;
+  restoreConnection?(): Promise<void>;
 
   onData(listener: Listener): () => void;
 
   onConnectionChange(listener: (connected: boolean) => void): () => void;
 
   setTargetPower(watts: number): Promise<void>;
+
+  /** Set a trainer resistance level (0-100) instead of an ERG power target. */
+  setTargetResistance(level: number): Promise<void>;
 
   startOrResume(): Promise<void>;
 

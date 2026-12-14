@@ -7,11 +7,13 @@ interface WorkoutTemplatesTileProps {
   onSelect: (id: WorkoutTemplateId) => void;
   connected: boolean;
   onStart: () => void;
-  longRideHours: number;
-  onLongRideHoursChange: (hours: number) => void;
+  templateMinutes: number;
+  onTemplateMinutesChange: (minutes: number) => void;
 }
 
-export function WorkoutTemplatesTile({ templates, selected, onSelect, connected, onStart, longRideHours, onLongRideHoursChange }: WorkoutTemplatesTileProps) {
+const PRESETS = [30, 45, 60, 90];
+
+export function WorkoutTemplatesTile({ templates, selected, onSelect, connected, onStart, templateMinutes, onTemplateMinutesChange }: WorkoutTemplatesTileProps) {
   const active = templates.find(template => template.id === selected) ?? templates[0];
   return (
     <section className="section">
@@ -30,7 +32,14 @@ export function WorkoutTemplatesTile({ templates, selected, onSelect, connected,
           ))}
         </div>
         <div className="template-preview">
-          {active.id === 'z2-long' ? <label className="long-ride-duration">Total ride duration (hours)<input type="number" min={1} max={8} step={0.5} value={longRideHours} onChange={event => onLongRideHoursChange(Math.max(1, Math.min(8, Number(event.target.value) || 1)))} /></label> : null}
+          <label className="template-time-label">
+            <span>AVAILABLE TIME</span>
+            <div className="template-time-chips" role="group" aria-label="Available time">
+              {PRESETS.map(minutes => (
+                <button key={minutes} className={`template-time-chip ${templateMinutes === minutes ? 'active' : ''}`} onClick={() => onTemplateMinutesChange(minutes)}>{minutes} min</button>
+              ))}
+            </div>
+          </label>
           <div><small>SELECTED SESSION</small><h3>{active.name}</h3><p>{active.description}</p></div>
           <div className="template-steps">
             {active.steps.map((step, index) => <div key={step.id} className="template-step">

@@ -3,9 +3,11 @@ import { IntervalWorkoutTile } from './tiles/IntervalWorkoutTile';
 import { WorkoutTemplatesTile } from './tiles/WorkoutTemplatesTile';
 import { getWorkoutTemplates, WorkoutTemplateId } from './utils/workoutTemplates';
 import { Workout, Mode, WorkoutType, TestType } from './utils/types';
-import { buildSteps, getTestSteps } from './utils/utils';
+import { buildSteps, getTestSteps, getFreeRideStep } from './utils/utils';
 import { FtpTestTile } from './tiles/FtpTestTile';
+import { FreeRideTile } from './tiles/FreeRideTile';
 import { ConnectTrainerPopUp } from './tiles/ConnectTrainerPopUp';
+import { CLICK_ACTIONS } from './connections/obc/obc';
 import { CurrentTrainingTile } from './tiles/CurrentTrainingTile';
 import { useHeartRateMonitor } from './connections/useHeartRateMonitor';
 import { WorkoutHistoryTile } from './tiles/WorkoutHistoryTile';
@@ -13,6 +15,7 @@ import { useWorkoutRecording } from './recording/useWorkoutRecording';
 import { useFtmsTrainer } from './connections/ftms/useFtmsTrainer';
 
 import type { WorkoutSession } from './utils/workoutSession';
+import { FreeRideKind } from './utils/types';
 import { StravaPanel } from './strava/StravaPanel';
 import { StravaClient, UploadQueue, indexedQueueStorage } from './strava/client';
 import { exportWorkoutSession } from '../packages/fit-export/src/index';
@@ -28,6 +31,25 @@ const initial: Workout = {
 };
 
 export default function App() {
+  const [clickEnabled, setClickEnabled] = useState(() => {
+    try { return localStorage.getItem('kickr.bikeControl') === 'true'; } catch { return false; }
+  });
+  const [clickStatus, setClickStatus] = useState('Looking for BikeControl…');
+  const [clickEvents] = useState(() => new EventTarget());
+  useEffect(() => {
+    if (!clickEnabled) return;
+    const source = new EventSource('/api/bikecontrol');
+    source.addEventListener('status', event => setClickStatus(event.data));
+    source.onmessage = event => {
+      const buttonId = Number(event.data);
+      const action = CLICK_ACTIONS[buttonId];
+      if (!action) return;
+      setClickStatus(`Received ${action}`);
+      clickEvents.dispatchEvent(new CustomEvent('action', { detail: buttonId }));
+    };
+    source.onerror = () => setClickStatus('Waiting for BikeControl network mode…');
+    return () => source.close();
+  }, [clickEnabled, clickEvents]);
   const [, redrawUploads] = useState(0);
   const [stravaClient] = useState(() => new StravaClient());
   const [uploads] = useState(() => {
@@ -51,7 +73,7 @@ export default function App() {
   }, [uploads]);
   const { trainer } = useFtmsTrainer();
   const { heartRate, heartRateConnected, heartRateMonitor } = useHeartRateMonitor();
-  const [showConnectionDialog, setShowConnectionDialog] = useState(false);
+  const [showConnectionDialog, setShowConnectionDialog] = useState(true);
   const [trainerConnected, setTrainerConnected] = useState(trainer.connected);
   const [ftpHistory, setFtpHistory] = useState<number[]>(() => {
     try {
@@ -74,19 +96,24 @@ export default function App() {
   const [workout, setWorkout] = useState<Workout>(() => JSON.parse(localStorage.getItem("workout") || "null") || initial);
   const [testKind, setTestKind] = useState<TestType>(TestType.MIN_20);
   const [mode, setMode] = useState<Mode>("idle");
+  const [freeRideKind, setFreeRideKind] = useState<FreeRideKind>(FreeRideKind.FREE);
 
-  const [longRideHours, setLongRideHours] = useState(() => Number(localStorage.getItem('z2LongRideHours') || 3));
-  const templates = useMemo(() => getWorkoutTemplates(ftp, longRideHours * 60), [ftp, longRideHours]);
+  const [templateMinutes, setTemplateMinutes] = useState(() => Number(localStorage.getItem('templateMinutes') || 60));
+  const templates = useMemo(() => getWorkoutTemplates(ftp, templateMinutes), [ftp, templateMinutes]);
   const [selectedTemplate, setSelectedTemplate] = useState<WorkoutTemplateId>('over-under');
   const templateSteps = templates.find(template => template.id === selectedTemplate)?.steps;
 
+  const freeRide = selectedWorkout === WorkoutType.FREE_RIDE;
   const trainingSteps = useMemo(() => {
+    if (selectedWorkout === WorkoutType.FREE_RIDE) return [getFreeRideStep()];
     if (selectedWorkout === WorkoutType.INTERVAL) return buildSteps(workout);
     if (selectedWorkout === WorkoutType.TEMPLATE) return templateSteps;
     return getTestSteps(testKind, ftp);
-  }, [ftp, selectedWorkout, testKind, templateSteps, workout]);
+  }, [selectedWorkout, ftp, testKind, templateSteps, workout]);
 
-  const recordingName = selectedWorkout === WorkoutType.INTERVAL ? workout.name
+  const recordingName = selectedWorkout === WorkoutType.FREE_RIDE && freeRideKind === FreeRideKind.FTP20 ? "FTP test (20min)"
+    : selectedWorkout === WorkoutType.FREE_RIDE ? "Free ride"
+    : selectedWorkout === WorkoutType.INTERVAL ? workout.name
     : selectedWorkout === WorkoutType.TEMPLATE ? templates.find(template => template.id === selectedTemplate)?.name ?? 'Workout'
     : `FTP test (${testKind})`;
   const recording = useWorkoutRecording(trainer, heartRateMonitor, recordingName, ftp);
@@ -96,6 +123,7 @@ export default function App() {
       setTrainerConnected(connected);
       if (!connected) setShowConnectionDialog(true);
     });
+    void trainer.restoreConnection?.().catch(() => { /* Manual connection remains available. */ });
     return unsubscribe;
   }, [trainer]);
 
@@ -120,11 +148,23 @@ export default function App() {
   }, [workout]);
 
   useEffect(() => { localStorage.setItem("ftp", String(ftp)); }, [ftp]);
-  useEffect(() => { localStorage.setItem('z2LongRideHours', String(longRideHours)); }, [longRideHours]);
+  useEffect(() => { localStorage.setItem('templateMinutes', String(templateMinutes)); }, [templateMinutes]);
   useEffect(() => { localStorage.setItem("ftpHistory", JSON.stringify(ftpHistory)); }, [ftpHistory]);
 
   const startWorkout = useCallback((workout: WorkoutType) => {
     setSelectedWorkout(workout);
+    setMode("running");
+  }, []);
+
+  const startFreeRide = useCallback((kind: FreeRideKind = FreeRideKind.FREE) => {
+    setSelectedWorkout(WorkoutType.FREE_RIDE);
+    setFreeRideKind(kind);
+    setMode("running");
+  }, []);
+
+  const startFtp20Test = useCallback(() => {
+    setSelectedWorkout(WorkoutType.FREE_RIDE);
+    setFreeRideKind(FreeRideKind.FTP20);
     setMode("running");
   }, []);
 
@@ -137,7 +177,21 @@ export default function App() {
           heartRateConnected={heartRateConnected}
           heartRateMonitor={heartRateMonitor}
           onClose={() => setShowConnectionDialog(false)}
-        ><StravaPanel queue={uploads} client={stravaClient} /></ConnectTrainerPopUp>
+        >
+          <section className="connection-section device-row">
+            <div>
+              <h2>Zwift Click</h2>
+              <span role="status" className={`connection-status ${clickEnabled && (clickStatus === 'BikeControl connected' || clickStatus.startsWith('Received')) ? 'is-connected' : ''}`}>
+                <i />{clickEnabled ? clickStatus : 'Via BikeControl on this Mac'}
+              </span>
+            </div>
+            <button className="secondary" aria-label={clickEnabled ? 'Disconnect BikeControl' : 'Connect BikeControl'} onClick={() => {
+              setClickStatus('Looking for BikeControl…');
+              try { localStorage.setItem('kickr.bikeControl', String(!clickEnabled)); } catch { /* Storage is optional. */ }
+              setClickEnabled(!clickEnabled);
+            }}>{clickEnabled ? 'Disconnect' : 'Connect'}</button>
+          </section>
+          <StravaPanel queue={uploads} client={stravaClient} /></ConnectTrainerPopUp>
       ) : null}
       <header className="topbar">
         <div><div className="eyebrow">INDOOR CYCLING · ERG CONTROL</div><h1>KICKR <span>INTERVAL COACH</span></h1></div>
@@ -161,16 +215,20 @@ export default function App() {
         ) : <button className="secondary" onClick={() => setShowConnectionDialog(true)}>Connections</button>}
       </header>
 
-      {recording.summary && <WorkoutSummary session={recording.summary} queue={uploads} onDismiss={recording.dismissSummary} />}
+      {recording.summary && mode !== 'running' && mode !== 'paused' && <WorkoutSummary key={recording.summary.id} onKeep={() => recording.keep(recording.summary!)} onDiscard={async () => {
+        await recording.remove(recording.summary!.id);
+        if (mode === 'finished') setMode('idle');
+      }} session={recording.summary} queue={uploads} onDismiss={() => { recording.dismissSummary(); if (mode === 'finished') setMode('idle'); }} onFreeRide={() => { recording.dismissSummary(); startFreeRide(); }} onSaveFtpEstimate={estimate => { setFtp(estimate); setFtpHistory(history => [estimate, ...history]); }} />}
       {mode === "idle" ? (
         <>
-          <WorkoutTemplatesTile templates={templates} selected={selectedTemplate} onSelect={setSelectedTemplate} connected={trainer.connected} onStart={() => startWorkout(WorkoutType.TEMPLATE)} longRideHours={longRideHours} onLongRideHoursChange={setLongRideHours} />
+          <WorkoutTemplatesTile templates={templates} selected={selectedTemplate} onSelect={setSelectedTemplate} connected={trainer.connected} onStart={() => startWorkout(WorkoutType.TEMPLATE)} templateMinutes={templateMinutes} onTemplateMinutesChange={setTemplateMinutes} />
           <IntervalWorkoutTile workout={workout} setWorkout={setWorkout} ftp={ftp} connected={trainer.connected} mode={mode} runWorkout={() => startWorkout(WorkoutType.INTERVAL)} />
-          <FtpTestTile runFtpTest={() => startWorkout(WorkoutType.TEST)} setTestKind={setTestKind} ftp={ftp} setFtp={setFtp} connected={trainer.connected} mode={mode} history={ftpHistory} setHistory={setFtpHistory} />
+          <FreeRideTile connected={trainer.connected} onStart={() => startFreeRide()} onJustRide={() => startFreeRide(FreeRideKind.JUST_RIDE)} />
+          <FtpTestTile runFtpTest={() => startWorkout(WorkoutType.TEST)} setTestKind={setTestKind} ftp={ftp} setFtp={setFtp} connected={trainer.connected} mode={mode} history={ftpHistory} setHistory={setFtpHistory} onStartFtp20Test={startFtp20Test} />
         </>
       ) : (
         <>
-          <CurrentTrainingTile recording={recording.actions} trainer={trainer} mode={mode} power={power} cadence={cadence} heartRate={heartRate} heartRateConnected={heartRateConnected} setMode={setMode} steps={trainingSteps} />
+          <CurrentTrainingTile clickEvents={clickEvents} recording={recording.actions} trainer={trainer} mode={mode} power={power} cadence={cadence} heartRate={heartRate} heartRateConnected={heartRateConnected} setMode={setMode} steps={trainingSteps} freeRide={freeRide} freeRideKind={freeRideKind} />
         </>
       )
       }

@@ -55,6 +55,11 @@ export class MockFtmsTrainer implements Trainer {
     );
   }
 
+  async setTargetResistance(level: number): Promise<void> {
+    if (!Number.isFinite(level)) throw new Error("Invalid resistance level.");
+    this.targetPower = level <= 0 ? 0 : 100 + level * 3;
+  }
+
   async startOrResume(): Promise<void> {
     // Nothing required for the mock trainer.
   }

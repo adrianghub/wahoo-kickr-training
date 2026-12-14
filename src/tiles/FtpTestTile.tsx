@@ -10,9 +10,11 @@ export interface FtpTestTileData {
   mode: Mode;
   history: number[];
   setHistory: React.Dispatch<React.SetStateAction<number[]>>;
+  /** Start the automated 20-minute free-ride controlled FTP test. */
+  onStartFtp20Test?: () => void;
 }
 
-export const FtpTestTile = ({ connected, mode, runFtpTest, ftp, setFtp, setTestKind, history, setHistory }: FtpTestTileData) => {
+export const FtpTestTile = ({ connected, mode, runFtpTest, onStartFtp20Test, ftp, setFtp, setTestKind, history, setHistory }: FtpTestTileData) => {
   const [testAverage, setTestAverage] = useState("");
   const [testFinalMinute, setTestFinalMinute] = useState("");
 
@@ -34,7 +36,7 @@ export const FtpTestTile = ({ connected, mode, runFtpTest, ftp, setFtp, setTestK
     <section id="ftp" className="section">
       <div className="section-title"><div><div className="eyebrow">MEASURE YOUR ENGINE</div><h2>FTP lab</h2></div><div className="ftp-big"><strong>{ftp}</strong><small>W CURRENT FTP</small></div></div>
       <div className="ftp-grid">
-        <div className="panel test-card"><div className="eyebrow">PROTOCOL 01</div><h3>20-minute test</h3><p>Warm-up and preparation, followed by a 20-minute maximal, evenly paced effort. Estimate FTP as 95% of average test power.</p><button className="secondary" disabled title="Automated free-ride control is not yet validated for this trainer.">Manual test · enter result below</button>
+        <div className="panel test-card"><div className="eyebrow">PROTOCOL 01</div><h3>20-minute test</h3><p>Warm-up and preparation, followed by a 20-minute maximal, evenly paced effort. Estimate FTP as 95% of average test power.</p><button className="secondary" disabled={!connected || mode === "running" || !onStartFtp20Test} onClick={onStartFtp20Test}>Start free-ride 20-min test ↗</button>
           <div className="result-entry"><label>Average power during 20 min (W)<input type="number" value={testAverage} onChange={e => setTestAverage(e.target.value)} placeholder="e.g. 240" /></label><button onClick={save20MinResult}>Save FTP result</button></div>
         </div>
         <div className="panel test-card"><div className="eyebrow">PROTOCOL 02</div><h3>Ramp test</h3><p>Includes a 10-minute warm-up, followed by 15 one-minute stages with an increasing ERG target, and finishes with a 5-minute cool-down. Stop the session when you can no longer maintain the target. Estimate FTP as 75% of the highest fully completed one-minute stage.</p><button className="secondary" disabled={!connected || mode === "running"} onClick={() => { setTestKind(TestType.RAMP); runFtpTest(); }}>Start ramp test ↗</button>

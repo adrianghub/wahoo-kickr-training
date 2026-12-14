@@ -83,9 +83,19 @@ npm run preview
 
 Heart rate is optional: the KICKR trainer is still required, but workouts work normally without a heart-rate monitor. The app reads the standard Bluetooth LE Heart Rate service, so use Chrome or Edge on Windows and keep HeartCast broadcasting while riding. If the device does not appear, restart the broadcast in HeartCast and try Connect HeartCast again.
 
+## Zwift Click through BikeControl on the same Mac
+
+Pair the Click in BikeControl and select an OpenBikeControl trainer profile with the network (mDNS) connection enabled. Assign the two buttons to Shift Up and Shift Down. In the local Chrome app or installed PWA, open **Connections → Connect BikeControl**. Press each button and check for **Received Shift Up** and **Received Shift Down** before riding.
+
+Assign Z (Single Click) to the HUD Toggle / Toggle UI action in BikeControl to switch between Zen and Standard during a workout. The keyboard Z does the same. Other buttons can be assigned to Pause, Resume, or Skip Interval.
+
+During an interval the shift buttons adjust the target by 5 W. In free ride they adjust resistance by 5 points. Keep the local Vite development or preview server running. It resolves BikeControl’s advertised TCP port using macOS Bonjour and forwards the button presses to the PWA. If the connection drops, the PWA retries while Connect BikeControl is enabled.
+
+Keyboard mapping is also available. Assign ↑ and ↓ in BikeControl and keep the workout window focused.
+
 ## Workout recording, FIT and optional Strava
 
-Completed and manually stopped workouts are saved locally before showing a summary. Pause keeps the recording open. Interrupted workouts are finalized partial activities and never upload automatically. History supports FIT downloads, explicit Strava upload, and confirmed local deletion.
+At the end of a ride, choose **Save workout** to keep it in history or **Discard session** to remove its local draft. Unreviewed rides survive reloads. Saving a completed workout honors your Strava auto-upload preference. Partial rides can be uploaded manually.
 
 Strava is optional and requires your own developer application plus the local Node service; training, recording and FIT download work without it. Credentials stay in ignored local configuration, tokens stay outside the repository, and no cloud deployment is required. Automatic upload is off by default and can be enabled in Connections.
 

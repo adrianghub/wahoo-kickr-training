@@ -23,7 +23,13 @@ test('finalized notification waits for persistence, survives retry and is not re
   await act(async () => hook.retry()); // Another failed retry must not replace the final snapshot with stale recovery.
   assert.equal(notifications.length, 0);
   fail = false; await act(async () => hook.retry());
-  assert.equal(hook.error, null); assert.equal(notifications.length, 1);
+  assert.equal(hook.error, null); assert.equal(notifications.length, 0);
+  assert.equal(hook.sessions.length, 0); assert.equal(hook.summary.awaitingReview, true);
+  await act(async () => renderer.unmount());
+  await act(async () => { renderer = create(React.createElement(Harness)); });
+  assert.equal(hook.summary.awaitingReview, true);
+  await act(async () => hook.keep(hook.summary));
+  assert.equal(notifications.length, 1);
   const event = notifications[0]; assert.equal(event.type, 'workout-session-finalized');
   assert.equal(event.detail.status, 'manually-ended'); assert.notEqual(event.detail.endedAt, null);
   assert.deepEqual(hook.summary, event.detail);
@@ -48,8 +54,11 @@ for (const reason of ['completed','manually-ended','interrupted']) {
     await act(async()=>hook.actions.pause());assert.equal(events.length,0);assert.equal(hook.summary,null);
     assert.equal([...rows.values()][0].endedAt,null);
     await act(async()=>reason==='interrupted'?hook.actions.interrupt('disconnect'):hook.actions.finish(reason));
+    assert.equal(events.length,0);assert.equal(hook.sessions.length,0);
+    assert.equal(hook.summary.status,reason);
+    await act(async()=>hook.keep(hook.summary));
     assert.equal(events.length,1);assert.equal(hook.sessions[0].status,reason);
-    assert.equal(hook.summary?.status ?? null,reason==='interrupted'?null:reason);
+    assert.equal(hook.summary?.status ?? null,reason);
     assert.deepEqual(rows.get(events[0].detail.id),events[0].detail);
     await act(async()=>renderer.unmount());
   });
@@ -69,7 +78,7 @@ test('recording deletion waits for durable storage and preserves UI on failure',
   await act(async()=>hook.actions.start([{label:'One',watts:100,minutes:1}]));
   const id=[...rows.keys()][0];await assert.rejects(hook.remove(id),/active workout/);
   await act(async()=>hook.actions.finish('completed'));
-  await act(async()=>assert.rejects(hook.remove(id),/delete failed/));assert.equal(hook.sessions.length,1);assert.ok(hook.summary);
+  await act(async()=>assert.rejects(hook.remove(id),/delete failed/));assert.equal(hook.sessions.length,0);assert.ok(hook.summary);
   fail=false;await act(async()=>hook.remove(id));assert.equal(rows.size,0);assert.equal(hook.sessions.length,0);assert.equal(hook.summary,null);
   await act(async()=>renderer.unmount());
 });

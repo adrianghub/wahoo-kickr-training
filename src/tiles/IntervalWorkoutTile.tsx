@@ -10,6 +10,13 @@ export interface IntervalWorkoutTileData {
   runWorkout: () => void;
 }
 
+const SEGMENTS = [
+  { key: "warmup", title: "Warm-up", hint: "Start easy and build into the session.", pct: 60 },
+  { key: "work", title: "Work interval", hint: "Your hard effort.", pct: 100 },
+  { key: "recovery", title: "Recovery", hint: "Easy spinning between efforts.", pct: 55 },
+  { key: "cooldown", title: "Cool-down", hint: "Bring the effort down gradually.", pct: 45 },
+] as const;
+
 export const IntervalWorkoutTile = ({ connected, ftp, mode, runWorkout, workout, setWorkout }: IntervalWorkoutTileData) => {
 
   const updateSegment = (
@@ -32,18 +39,28 @@ export const IntervalWorkoutTile = ({ connected, ftp, mode, runWorkout, workout,
     }));
   };
 
+  const applyFtpPct = (key: "warmup" | "work" | "recovery" | "cooldown", pct: number) =>
+    updateSegment(key, "watts", setFtpTarget(ftp, pct));
+
+  const restoreLast = () => {
+    const stored = localStorage.getItem("workout");
+    if (!stored) return;
+    try { const parsed = JSON.parse(stored); if (parsed && parsed.name) { setWorkout(parsed); } } catch { /* ignore */ }
+  };
+
+  const steps = buildSteps(workout);
+  const durationSec = steps.reduce((n, s) => n + s.minutes * 60 + (s.seconds ?? 0), 0);
+  const workSeconds = (workout.reps * (workout.work.minutes * 60 + (workout.work.seconds ?? 0)));
+  const totalWattSeconds = steps.reduce((n, s) => n + s.watts * (s.minutes * 60 + (s.seconds ?? 0)), 0);
+  const avgTarget = durationSec ? Math.round(totalWattSeconds / durationSec) : 0;
+
   return (
     <section id="builder" className="section">
       <div className="section-title"><div><div className="eyebrow">DESIGN YOUR SESSION</div><h2>Workout builder</h2></div><div className="pill">AUTO-SAVED LOCALLY</div></div>
       <div className="panel builder">
         <label className="field wide">Workout name<input value={workout.name} onChange={e => setWorkout(w => ({ ...w, name: e.target.value }))} /></label>
         <div className="segment-grid">
-          {([
-            ["warmup", "Warm-up", "Start easy and build into the session."],
-            ["work", "Work interval", "Your hard effort."],
-            ["recovery", "Recovery", "Easy spinning between efforts."],
-            ["cooldown", "Cool-down", "Bring the effort down gradually."]
-          ] as const).map(([key, title, hint]) => <div className="segment" key={key}>
+          {SEGMENTS.map(({ key, title, hint, pct }) => <div className="segment" key={key}>
             <div className="segment-title"><span>{title}</span><small>{hint}</small></div>
             <div className="inputs">
               <label>
@@ -88,14 +105,20 @@ export const IntervalWorkoutTile = ({ connected, ftp, mode, runWorkout, workout,
                 />
               </label>
             </div>
-            <button className="text-button" onClick={() => updateSegment(key, "watts", setFtpTarget(ftp, key === "work" ? 100 : key === "recovery" ? 55 : key === "warmup" ? 60 : 45))}>Use {key === "work" ? "100%" : key === "recovery" ? "55%" : key === "warmup" ? "60%" : "45%"} FTP</button>
+            <button className="text-button" onClick={() => applyFtpPct(key, pct)}>Set {pct}% FTP ({setFtpTarget(ftp, pct)} W)</button>
           </div>)}
         </div>
         <div className="reps-row"><div><b>Repeat work + recovery</b><small>Number of hard efforts in this workout</small></div><div className="stepper"><button onClick={() => setWorkout(w => ({ ...w, reps: Math.max(1, w.reps - 1) }))}>−</button><strong>{workout.reps}</strong><button onClick={() => setWorkout(w => ({ ...w, reps: Math.min(30, w.reps + 1) }))}>+</button></div></div>
-        <div className="builder-footer"><div><small>ESTIMATED DURATION</small><strong>{fmt(buildSteps(workout).reduce(
-          (n, s) => n + s.minutes * 60 + (s.seconds ?? 0),
-          0
-        ))}</strong></div><button className="primary" disabled={!connected || mode === "running"} onClick={runWorkout}>Start workout <span>↗</span></button></div>
+        <div className="builder-footer">
+          <div className="builder-footer-stats">
+            <div><small>ESTIMATED DURATION</small><strong>{fmt(durationSec)}</strong></div>
+            <div><small>AVG TARGET</small><strong>{avgTarget} W</strong></div>
+            <div><small>HARD EFFORTS</small><strong>{workout.reps}</strong></div>
+            <div><small>WORK TOTAL</small><strong>{fmt(workSeconds)}</strong></div>
+          </div>
+          <button className="primary" disabled={!connected || mode === "running"} onClick={runWorkout}>Start workout <span>↗</span></button>
+        </div>
+        <button className="text-button builder-restore" onClick={restoreLast}>Restore last saved workout</button>
       </div>
     </section>
   );

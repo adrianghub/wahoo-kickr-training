@@ -60,6 +60,7 @@ export type WorkoutEvent = EventTime & (
  */
 export interface WorkoutSession {
   schemaVersion: 1;
+  awaitingReview?: boolean;
   /** Stable UUID, also used as the local upload deduplication key. */
   id: string;
   name: string;

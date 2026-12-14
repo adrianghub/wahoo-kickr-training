@@ -39,3 +39,42 @@
 .connect-dialog-content > h1 { margin-bottom: 2rem; }
 .connect-dialog-content .strava-panel { padding: 0; margin: 0; border: 0; border-radius: 0; background: transparent; }
 @media (max-width: 480px) { .workout-history-item { flex-wrap: wrap; } .workout-history-item > details { flex-basis: 100%; } }
+
+dialog.connect-dialog-overlay {
+  inset: 0;
+  margin: 0;
+  padding: 16px;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+dialog.connect-dialog-overlay::backdrop { background: rgb(0 0 0 / 65%); }
+.connect-dialog-content {
+  box-sizing: border-box;
+  width: min(100%, 460px);
+  min-width: 0;
+  max-height: calc(100dvh - 32px);
+  overscroll-behavior: contain;
+}
+.connect-dialog-content > h1 { font-size: 1.6rem; margin: 0 0 .65rem; }
+.device-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #304139;
+  padding: 14px 0;
+}
+.device-row h2 { font-size: 1rem; margin: 0 0 4px; }
+.device-row .connection-status { font-size: .8rem; }
+.connection-status i { flex: 0 0 8px; }
+.device-row button { padding: 9px 13px; }
+.connect-dialog-content .strava-panel > summary { padding: 14px 0; font-size: 1rem; }
+.strava-panel > summary small { float: right; font: inherit; font-size: .8rem; color: #a8b8ad; }
+.connect-dialog-content .connection-footer { margin-top: 8px; }
+
+.session-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin: 1rem 0; }
+.workout-summary summary { cursor: pointer; }

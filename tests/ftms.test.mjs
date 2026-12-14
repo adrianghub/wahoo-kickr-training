@@ -86,3 +86,53 @@ test('explicit rejection cancels queued power changes while preserving recovery 
   const stopped = x.trainer.stop(); x.reply(8); await stopped;
   assert.deepEqual(x.writes, [[8, 2], [8, 1]]);
 });
+
+test('first selection attaches immediately and a new page restores only the saved trainer', async t => {
+  const values = new Map();
+  const permissions = [];
+  let chooserCalls = 0;
+  let attachments = 0;
+  const control = new EventTarget();
+  control.startNotifications = async () => {};
+  control.writeValue = async () => {
+    control.value = new DataView(Uint8Array.from([0x80, 0, 1]).buffer);
+    control.dispatchEvent(new Event('characteristicvaluechanged'));
+  };
+  const features = new DataView(new ArrayBuffer(8));
+  features.setUint32(4, 8, true);
+  const service = { getCharacteristic: async id => id === 0x2acc ? { readValue: async () => features } : control };
+  const device = Object.assign(new EventTarget(), { id: 'my-kickr' });
+  device.gatt = {
+    connected: false,
+    async connect() { attachments++; this.connected = true; return this; },
+    disconnect() { this.connected = false; },
+    getPrimaryService: async () => service,
+  };
+  const globals = {
+    window: { setTimeout, clearTimeout },
+    localStorage: { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) },
+    navigator: { bluetooth: {
+      requestDevice: async () => { chooserCalls++; return device; },
+      getDevices: async () => permissions,
+    } },
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => original ? Object.defineProperty(globalThis, key, original) : delete globalThis[key]);
+  }
+  const first = new FtmsTrainer();
+  await Promise.all([first.connect(), first.connect()]);
+  assert.equal(first.connected, true);
+  first.disconnect();
+  const next = new FtmsTrainer();
+  permissions.push({ id: 'another-device' });
+  await next.restoreConnection();
+  assert.equal(next.connected, false);
+  permissions.push(device);
+  await next.restoreConnection();
+  assert.equal(next.connected, true);
+  assert.equal(attachments, 2);
+  assert.equal(chooserCalls, 1);
+  next.disconnect();
+});

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { UploadQueue } from '../strava/client';
 import { WorkoutActivityActions } from './WorkoutSummary';
 import { WorkoutSession } from '../utils/workoutSession';
-import { fmt } from '../utils/utils';
+import { fmt, statusLabel, isCompleteSession } from '../utils/utils';
 
 export function WorkoutHistoryTile({ sessions, error, retry, queue, onDelete }: { onDelete?: (id: string) => Promise<void>; queue: UploadQueue; sessions: WorkoutSession[]; error: string | null; retry(): void }) {
   const [deleting, setDeleting] = useState<string | null>(null);
@@ -23,7 +23,7 @@ export function WorkoutHistoryTile({ sessions, error, retry, queue, onDelete }: 
       const average = measured.length ? Math.round(measured.reduce((sum, sample) => sum + sample.powerW!, 0) / measured.length) : null;
       return <article className="panel workout-history-item" key={session.id}>
         <details>
-        <summary>{session.name} · {new Date(session.startedAt).toLocaleString()} · {session.status}</summary>
+        <summary><span className={`status-badge ${isCompleteSession(session.status) ? 'status-complete' : 'status-partial'}`}>{statusLabel(session.status)}</span> {session.name} · {new Date(session.startedAt).toLocaleString()}</summary>
         <p>Elapsed {fmt(Math.floor(session.elapsedMs / 1000))} · Active {fmt(Math.floor(session.activeMs / 1000))}</p>
         <p>Average measured power (available samples): {average === null ? '—' : `${average} W`} · {session.samples.length} samples</p>
         <p>{session.intervals.length} planned intervals · {session.events.filter(event => event.type === 'interval-change').length} entered</p>

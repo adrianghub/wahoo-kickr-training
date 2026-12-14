@@ -49,6 +49,26 @@ test('refresh rotates before upload; async status and duplicates survive restart
   assert.equal((await restarted.upload('different-id', fit)).status, 'complete'); assert.equal(uploads, 1);
   assert.equal(x.calls[1].opts.body.get('refresh_token'), 'rotated');
 });
+
+test('upload forwards optional Strava name and description', async t => {
+  let uploads = 0;
+  const x = await setup(t, (url, opts) => {
+    if (url.endsWith('/uploads')) {
+      uploads++;
+      assert.equal(opts.body.get('name'), 'Over-under intervals');
+      assert.equal(opts.body.get('description'), 'Big session — legs felt strong.');
+      return response({ id: 99, activity_id: 123 });
+    }
+  });
+  await x.connect();
+  const out = await x.service.upload('meta-fixture', fit, true, { name: 'Over-under intervals', description: 'Big session — legs felt strong.' });
+  assert.equal(out.status, 'complete');
+  assert.equal(uploads, 1);
+  // No metadata results in no extra fields being sent.
+  const x2 = await setup(t, (url, opts) => { if (url.endsWith('/uploads')) { assert.equal(opts.body.get('name'), null); assert.equal(opts.body.get('description'), null); return response({ id: 1, activity_id: 1 }); } });
+  await x2.connect();
+  await x2.service.upload('plain-fixture', fit, true, {});
+});
 test('rate limits retain retry state and prevent repeat requests', async t => {
   const x = await setup(t, url => url.endsWith('/uploads') ? response({}, 429, { 'retry-after': '120' }) : undefined);
   await x.connect(); assert.equal((await x.service.upload('s', fit)).status, 'retryable');

@@ -99,7 +99,7 @@ export async function createService({ directory, clientId, clientSecret, redirec
         throw new ServiceError('Strava access was revoked, but local cleanup failed. Retry Disconnect to finish safely. Workouts and upload history are unchanged.', 503);
       }
     }),
-    upload: (id, bytes, retryFailed = false) => serial(async () => {
+    upload: (id, bytes, retryFailed = false, meta = {}) => serial(async () => {
       if (!/^[a-zA-Z0-9-]{1,100}$/.test(id)) throw new ServiceError('Invalid session ID.');
       if (bytes.length < 14 || bytes.subarray(8,12).toString() !== '.FIT') throw new ServiceError('A FIT activity is required.');
       const hash = createHash('sha256').update(bytes).digest('hex');
@@ -112,6 +112,8 @@ export async function createService({ directory, clientId, clientSecret, redirec
       if (existing?.athleteId && existing.athleteId !== u.athleteId) throw new ServiceError('Pending upload belongs to another Strava athlete.', 409);
       state.uploads[u.id] = u; await save();
       const body = new FormData(); body.set('file', new Blob([bytes]), `${id}.fit`); body.set('data_type', 'fit'); body.set('external_id', `${id}.fit`);
+      if (meta.name) body.set('name', String(meta.name).slice(0, 255));
+      if (meta.description) body.set('description', String(meta.description).slice(0, 3000));
       try {
         const result = await request('https://www.strava.com/api/v3/uploads', { method: 'POST', headers: { Authorization: `Bearer ${bearer}` }, body });
         u.uploadId = result.id_str || (Number.isSafeInteger(result.id) ? String(result.id) : null);

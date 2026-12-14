@@ -19,7 +19,7 @@ export function StravaPanel({ queue, client }: { queue: UploadQueue; client: Str
     catch (error) { authorization.close(); setMessage(error instanceof Error ? error.message : 'Could not start Strava authorization.'); }
   }
   async function action(fn: () => Promise<void>) { try { await fn(); } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); } }
-  return <section className="strava-panel connection-section" aria-label="Strava integration"><div className="eyebrow">OPTIONAL</div><h2>Strava integration</h2>
+  return <details className="strava-panel connection-section"><summary>Strava <small>{status?.connected ? 'Connected' : 'Upload settings'}</small></summary>
     <p role="status">{status?.connected ? 'Connected to Strava' : 'Not connected'}{message ? ` — ${message}` : ''}</p>
     <button className="secondary" onClick={() => void refresh()}>Check connection</button>{' '}
     {status?.connected ? <button className="secondary" onClick={() => void action(async () => { await client.disconnect(); queue.setAuto(false); await refresh(); })}>Disconnect</button>
@@ -31,8 +31,5 @@ export function StravaPanel({ queue, client }: { queue: UploadQueue; client: Str
     <p><label><input type="checkbox" checked={queue.auto} onChange={e => queue.setAuto(e.target.checked)} /> Automatically upload to Strava</label></p>
     {status?.retryAt && status.retryAt > Date.now() && <p>Rate limited until {new Date(status.retryAt).toLocaleString()}.</p>}
     {queue.storageError && <p role="alert">{queue.storageError}</p>}
-    <ul>{queue.items.filter(item => item.status !== 'deleted').map(item => <li key={item.id}>{item.name}: {item.status} {item.message}
-      {!['complete', 'uncertain'].includes(item.status) && <button className="secondary" disabled={queue.isBusy(item.id)} onClick={() => void action(() => queue.retry(item.id))}>{item.status === 'processing' ? 'Check upload' : 'Upload / retry'}</button>}
-    </li>)}</ul>
-  </section>;
+  </details>;
 }

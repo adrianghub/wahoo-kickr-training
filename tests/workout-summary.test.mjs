@@ -40,6 +40,68 @@ test('interrupted history provides manual upload even with automatic preference 
   await act(async()=>renderer.unmount());
 });
 
+test('FTP20 test summary shows an FTP estimate and saves it on request', async () => {
+  const session = { ...fixture(), name: 'FTP test (20min)' };
+  const queue = new UploadQueue({load:async()=>[],save:async()=>{}},{upload:async()=>({id:'x',status:'complete'})},async()=>new Uint8Array([1]));
+  await queue.ready;
+  let renderer, saved = null;
+  await act(async()=>{renderer=create(React.createElement(WorkoutSummary,{session,queue,onDismiss(){},onSaveFtpEstimate:ftp=>{saved=ftp;}}));});
+  // Estimate shown: 95% of avg measured power.
+  const powers = session.samples.flatMap(s=>s.powerW===null?[]:[s.powerW]);
+  const avg = Math.round(powers.reduce((a,b)=>a+b,0)/powers.length);
+  assert.match(JSON.stringify(renderer.toJSON()),/FTP ESTIMATE/);
+  const save = renderer.root.findAllByType('button').find(b=>b.children.includes('Save as my FTP'));
+  assert.ok(save);
+  await act(async()=>save.props.onClick());
+  assert.equal(saved, Math.round(avg*0.95));
+  await act(async()=>renderer.unmount());
+});
+
+test('ramp test summary shows an FTP estimate from the highest completed minute', async () => {
+  const rampIntervals = Array.from({length: 15}, (_, i) => ({ label: `Ramp · ${i+1} min`, plannedDurationMs: 60000, targetPowerW: 100 + (i+1)*15 }));
+  const rampSession = { ...fixture(), name: 'FTP test (ramp)', intervals: rampIntervals };
+  const queue = new UploadQueue({load:async()=>[],save:async()=>{}},{upload:async()=>({id:'x',status:'complete'})},async()=>new Uint8Array([1]));
+  await queue.ready;
+  let renderer, saved = null;
+  await act(async()=>{renderer=create(React.createElement(WorkoutSummary,{session:rampSession,queue,onDismiss(){},onSaveFtpEstimate:ftp=>{saved=ftp;}}));});
+  assert.match(JSON.stringify(renderer.toJSON()),/FTP ESTIMATE/);
+  const save = renderer.root.findAllByType('button').find(b=>b.children.includes('Save as my FTP'));
+  assert.ok(save);
+  await act(async()=>save.props.onClick());
+  // estimateRampFtp uses the last interval-change index mapped to target watts * 0.75
+  assert.ok(saved > 0);
+  await act(async()=>renderer.unmount());
+});
+
+test('summary auto-fills editable Strava title/description from the session',async()=>{
+  const session=fixture();
+  const queue=new UploadQueue({load:async()=>[],save:async()=>{}},{upload:async()=>({id:'x',status:'complete'})},async()=>new Uint8Array([1]));
+  await queue.ready;
+  let renderer;
+  await act(async()=>{renderer=create(React.createElement(WorkoutSummary,{session,queue,onDismiss(){}}));});
+  const json=JSON.stringify(renderer.toJSON());
+  assert.match(json,/Strava details.*auto-filled/);
+  // Title/description inputs hold the generated values (title = session name).
+  const inputs=renderer.root.findAllByType('input');
+  const titleInput=inputs.find(i=>i.props.placeholder==='Workout title');
+  assert.ok(titleInput);assert.equal(titleInput.props.value,session.name);
+  // Description holds the generated description, not blank.
+  const textarea=renderer.root.findAllByType('textarea').find(t=>t.props.placeholder==='How did it feel? Weather, notes…');
+  assert.ok(textarea);assert.ok(textarea.props.value && textarea.props.value.length>0);
+  // Editing updates the pending upload name when uploaded.
+  let uploadedMeta;
+  const queue2=new UploadQueue({load:async()=>[],save:async()=>{}},{upload:async(id,bytes,retry,meta)=>{uploadedMeta=meta;return {id,status:'complete'};}},async()=>new Uint8Array([1]));
+  await queue2.ready;
+  let r2;
+  await act(async()=>{r2=create(React.createElement(WorkoutSummary,{session,queue:queue2,onDismiss(){}}));});
+  const title2=r2.root.findAllByType('input').find(i=>i.props.placeholder==='Workout title');
+  await act(async()=>title2.props.onChange({target:{value:'My custom title'}}));
+  const upload=r2.root.findAllByType('button').find(b=>['Upload to Strava'].includes(b.children[0]));
+  assert.ok(upload);await act(async()=>upload.props.onClick());
+  assert.ok(uploadedMeta);assert.equal(uploadedMeta.name,'My custom title');assert.ok(uploadedMeta.description);
+  await act(async()=>r2.unmount());
+});
+
 test('history deletion requires confirmation and reports failures without hiding the recording',async()=>{
   let confirmed=false,calls=0,r;
   globalThis.window={confirm:()=>confirmed};
@@ -51,4 +113,19 @@ test('history deletion requires confirmation and reports failures without hiding
   confirmed=true;await act(async()=>button(r,'Delete recording').props.onClick());assert.equal(calls,1);
   assert.match(JSON.stringify(r.toJSON()),/Storage unavailable/);assert.ok(button(r,'Download FIT'));assert.ok(button(r,'Delete recording'));
   await act(async()=>r.unmount());
+});
+
+test('reviewing a ride offers a single-click discard before upload or export', async () => {
+  const session = { ...fixture(), awaitingReview: true };
+  const queue = { items: [], auto: true };
+  let discarded = 0, renderer;
+  await act(async () => {
+    renderer = create(React.createElement(WorkoutSummary, {session, queue, onDismiss() {},
+      onKeep: () => assert.fail('Unexpected save'), onDiscard: async () => { discarded++; }}));
+  });
+  assert.ok(button(renderer, 'Save workout'));
+  assert.equal(button(renderer, 'Upload to Strava'), undefined);
+  await act(async () => button(renderer, 'Discard session').props.onClick());
+  assert.equal(discarded, 1);
+  await act(async () => renderer.unmount());
 });

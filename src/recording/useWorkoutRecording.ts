@@ -23,16 +23,10 @@ export function useWorkoutRecording(trainer: Trainer, monitor: HeartRateMonitor,
   const state = useMemo(() => {
     const store = new IndexedSessionStore();
     const telemetry = new Telemetry();
-    const notified = new Set<string>();
     const writer = new SessionWriter(store, session => {
       setError(null);
       if (session.endedAt === null) return;
       setSessions(previous => [session, ...previous.filter(item => item.id !== session.id)].sort((a, b) => b.startedAt - a.startedAt));
-      if (!notified.has(session.id)) {
-        notified.add(session.id);
-        if (session.status !== 'interrupted') setSummary(session);
-        window.dispatchEvent(new CustomEvent('workout-session-finalized', { detail: structuredClone(session) }));
-      }
     }, () => setError('Workout storage failed. Unsaved recordings remain in this tab. Keep it open and retry saving.'));
     return { store, telemetry, writer, recorder: null as Recorder | null };
   }, []);
@@ -51,11 +45,11 @@ export function useWorkoutRecording(trainer: Trainer, monitor: HeartRateMonitor,
     resume() { state.recorder?.resume(); if (state.recorder) void state.writer.save(state.recorder.snapshot()); },
     interval(index, watts, reason) { state.recorder?.interval(index, watts, reason); if (state.recorder) void state.writer.save(state.recorder.snapshot()); },
     target(watts) { state.recorder?.targetPower(watts); },
-    finish(reason) { if (state.recorder) { void state.writer.save(state.recorder.finish(reason)); state.recorder = null; } },
+    finish(reason) { if (state.recorder) { void state.writer.save({ ...state.recorder.finish(reason), awaitingReview: true }); state.recorder = null; } },
     interrupt(reason) {
       if (!state.recorder) return;
       state.recorder.pause(reason);
-      void state.writer.save(state.recorder.finish('interrupted')); state.recorder = null;
+      void state.writer.save({ ...state.recorder.finish('interrupted'), awaitingReview: true }); state.recorder = null;
     }
   }), [state, name, ftpW]);
   useEffect(() => {
@@ -63,7 +57,7 @@ export function useWorkoutRecording(trainer: Trainer, monitor: HeartRateMonitor,
     void state.store.list().then(async rows => {
       if (cancelled) return;
       setSessions(previous => [...new Map([...rows.filter(row => row.endedAt !== null), ...previous].map(row => [row.id, row])).values()].sort((a, b) => b.startedAt - a.startedAt));
-      for (const row of rows) if (row.endedAt === null) await state.writer.save(recoverInterrupted(row));
+      for (const row of rows) if (row.endedAt === null) await state.writer.save({ ...recoverInterrupted(row), awaitingReview: true });
     }).catch(() => { if (!cancelled) setError('Workout history could not be loaded. Existing data has not been removed. Retry storage.'); });
     return () => { cancelled = true; };
   }, [state]);
@@ -85,7 +79,7 @@ export function useWorkoutRecording(trainer: Trainer, monitor: HeartRateMonitor,
     try {
       const rows = await state.store.list();
       for (const row of rows) {
-        if (row.endedAt === null && !state.writer.pending.has(row.id) && row.id !== state.recorder?.snapshot().id) await state.writer.save(recoverInterrupted(row));
+        if (row.endedAt === null && !state.writer.pending.has(row.id) && row.id !== state.recorder?.snapshot().id) await state.writer.save({ ...recoverInterrupted(row), awaitingReview: true });
       }
       setSessions(previous => [...new Map([...rows.filter(row => row.endedAt !== null), ...previous].map(row => [row.id, row])).values()].sort((a, b) => b.startedAt - a.startedAt));
       if (!state.writer.pending.size) setError(null);
@@ -99,5 +93,16 @@ export function useWorkoutRecording(trainer: Trainer, monitor: HeartRateMonitor,
     setSessions(previous => previous.filter(session => session.id !== id));
     setSummary(previous => previous?.id === id ? null : previous);
   };
-  return { actions, sessions, summary, remove, dismissSummary: () => setSummary(null), error, retry };
+  const draft = sessions.find(session => session.awaitingReview);
+  const keep = async (session: WorkoutSession) => {
+    if (!session.awaitingReview) return;
+    const saved = { ...session };
+    delete saved.awaitingReview;
+    // A failed user decision leaves the durable draft intact for either choice.
+    await state.store.put(saved);
+    setSessions(previous => previous.map(item => item.id === saved.id ? saved : item));
+    setSummary(saved);
+    window.dispatchEvent(new CustomEvent('workout-session-finalized', { detail: saved }));
+  };
+  return { actions, keep, sessions: sessions.filter(session => !session.awaitingReview), summary: draft ?? summary, remove, dismissSummary: () => setSummary(null), error, retry };
 }
