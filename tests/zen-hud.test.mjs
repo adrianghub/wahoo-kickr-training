@@ -206,3 +206,21 @@ test('Just ride controls the trainer without calling the recorder on stop, disco
     x.close();
   }
 });
+
+test('Just ride displays only the latest Click action, even when an older shift finishes later', async () => {
+  const clickEvents = new EventTarget();
+  const shift = deferred();
+  const trainer = {setTargetResistance: level => level === 50 ? Promise.resolve() : shift.promise};
+  const x = await setup(10, trainer, undefined, {freeRide: true, freeRideKind: FreeRideKind.JUST_RIDE, clickEvents});
+  const press = id => act(async () => clickEvents.dispatchEvent(new CustomEvent('action', {detail: id})));
+  const line = () => x.renderer.root.findByProps({className: 'ride-input-feedback'}).children.join('');
+  await press(1); assert.match(line(), /Shift Up · Adjusting/);
+  await press(0x32); await act(async () => shift.resolve());
+  assert.equal(line(), 'Skip Interval · No intervals in Just ride');
+  await press(1); assert.equal(line(), 'Shift Up · Resistance 60%');
+  await press(0x33); assert.equal(line(), 'Pause · Ride paused');
+  await press(2); assert.equal(line(), 'Shift Down · 55% on resume');
+  await press(0x44); assert.equal(line(), 'HUD Toggle · View toggled');
+  await press(0x34); assert.equal(line(), 'Resume · Ride resumed');
+  x.close();
+});
