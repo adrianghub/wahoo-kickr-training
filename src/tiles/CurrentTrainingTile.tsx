@@ -4,7 +4,7 @@ import { fmt, segmentDurationSeconds } from '../utils/utils';
 import { Trainer } from '../connections/ftms/shared';
 import { RecordingActions } from '../recording/useWorkoutRecording';
 import { useScreenWakeLock } from '../utils/useScreenWakeLock';
-import { OBC_HUD_TOGGLE } from '../connections/obc/obc';
+import { CLICK_ACTIONS, OBC_HUD_TOGGLE } from '../connections/obc/obc';
 import { applyObcInput } from '../connections/obc/binding';
 import { ShortcutsTile } from './ShortcutsTile';
 import { ConfettiBurst } from './ConfettiBurst';
@@ -35,6 +35,8 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
   const recording = justRide ? undefined : recordingActions;
   const rideLabel = justRide ? 'Just ride · Unrecorded' : freeRideKind === FreeRideKind.FTP20 ? 'FTP test (20min)' : 'Free ride';
   const [zen, setZen] = useState(true);
+  const [lastPress, setLastPress] = useState('');
+  const pressSequence = useRef(0);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenAvailable, setFullscreenAvailable] = useState(false);
   const [viewError, setViewError] = useState<string | null>(null);
@@ -214,15 +216,18 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
     }, 1000);
   }
 
-  function adjustResistance(delta: number) {
+  async function adjustResistance(delta: number) {
     if (operationRef.current || !freeRide || (mode !== "running" && mode !== "paused")) return;
     const next = Math.max(0, Math.min(100, resistanceRef.current + delta));
     resistanceRef.current = next;
     setResistance(next);
     if (mode === "running") {
       const version = commandVersion.current;
-      void trainer.setTargetResistance(next).catch(error => controlFailed(error, version));
+      try { await trainer.setTargetResistance(next); }
+      catch (error) { controlFailed(error, version); return; }
+      if (version !== commandVersion.current) return;
     }
+    return next;
   }
 
   // Zwift Click V2 keyboard controls
@@ -320,6 +325,7 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
       if (version !== commandVersion.current) return;
       setMode("paused");
       setCommandError(null);
+      return true;
     } catch (error) {
       controlFailed(error, version);
     } finally { endOperation(version); }
@@ -338,7 +344,7 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
         setMode("running");
         setCommandError(null);
         startFreeRideTimer();
-        return;
+        return true;
       }
       await sendTarget(stepsRef.current[stepIndexRef.current].watts);
       if (version !== commandVersion.current) return;
@@ -404,11 +410,51 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
 
   useEffect(() => {
     const onClickAction = (event: Event) => {
-      if (mode === 'running' || mode === 'paused') {
-        const buttonId = (event as CustomEvent<number>).detail;
-        if (buttonId === OBC_HUD_TOGGLE) setZen(value => !value);
-        else applyObcInput({ buttonId, state: 1 }, commands, freeRide);
+      const buttonId = (event as CustomEvent<number>).detail;
+      const label = CLICK_ACTIONS[buttonId];
+      if (!label) return;
+      const sequence = ++pressSequence.current;
+      const report = (effect: string) => {
+        if (justRide && sequence === pressSequence.current) setLastPress(`${label} · ${effect}`);
+      };
+      if (mode !== 'running' && mode !== 'paused') {
+        report('Ride unavailable');
+        return;
       }
+      if (buttonId === OBC_HUD_TOGGLE) {
+        setZen(value => !value);
+        report('View toggled');
+        return;
+      }
+      if (!justRide) {
+        applyObcInput({ buttonId, state: 1 }, commands, freeRide);
+        return;
+      }
+      if (operationRef.current) {
+        report('Trainer busy');
+        return;
+      }
+      const input = { buttonId, state: 1 };
+      applyObcInput(input, {
+        ...commands,
+        resistance: async delta => {
+          report('Adjusting…');
+          const level = await adjustResistance(delta);
+          if (level === undefined) report('Unconfirmed');
+          else report(mode === 'paused' ? `${level}% on resume` : `Resistance ${level}%`);
+        },
+        pause: async () => {
+          if (mode === 'paused') return report('Already paused');
+          report('Pausing…');
+          report(await pause() ? 'Ride paused' : 'Unconfirmed');
+        },
+        resume: async () => {
+          if (mode === 'running') return report('Already riding');
+          report('Resuming…');
+          report(await resume() ? 'Ride resumed' : 'Unconfirmed');
+        },
+        skip: () => report('No intervals in Just ride'),
+      }, true);
     };
     clickEvents?.addEventListener('action', onClickAction);
     const onKeyDown = (event: KeyboardEvent) => {
@@ -471,6 +517,7 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
         <label className="screen-wake-toggle"><input type="checkbox" checked={screenWake.enabled} onChange={event => screenWake.setEnabled(event.target.checked)} />Keep screen on{screenWake.status === "on" ? " · on" : ""}</label>
         {fullscreenAvailable && <button type="button" className="secondary" onClick={() => void toggleFullscreen()}>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</button>}
       </div>
+      {justRide && lastPress && <small className="ride-input-feedback" role="status">{lastPress}</small>}
       {screenWake.enabled && (mode === "running" || mode === "paused") && (screenWake.status === "unavailable" || screenWake.status === "released") && <p className="screen-wake-notice" role="status">Screen may sleep — keep this app visible or adjust device settings. <button className="secondary" onClick={screenWake.retry}>Retry screen lock</button></p>}
       {viewError && <p role="alert" className="connection-error">{viewError}</p>}
       {operation ? <p role="status">{operation} · waiting for trainer confirmation</p> : null}
