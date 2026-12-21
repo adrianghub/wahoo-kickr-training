@@ -7,7 +7,7 @@ import { buildSteps, getTestSteps, getFreeRideStep } from './utils/utils';
 import { FtpTestTile } from './tiles/FtpTestTile';
 import { FreeRideTile } from './tiles/FreeRideTile';
 import { ConnectTrainerPopUp } from './tiles/ConnectTrainerPopUp';
-import { CLICK_ACTIONS } from './connections/obc/obc';
+import { CLICK_ACTIONS, OBC_SELECT } from './connections/obc/obc';
 import { CurrentTrainingTile } from './tiles/CurrentTrainingTile';
 import { useHeartRateMonitor } from './connections/useHeartRateMonitor';
 import { WorkoutHistoryTile } from './tiles/WorkoutHistoryTile';
@@ -32,23 +32,49 @@ const initial: Workout = {
 
 export default function App() {
   const [clickEnabled, setClickEnabled] = useState(() => {
-    try { return localStorage.getItem('kickr.bikeControl') === 'true'; } catch { return false; }
+    try { return (localStorage.getItem('kickr.swiftClick') ?? localStorage.getItem('kickr.bikeControl')) === 'true'; } catch { return false; }
   });
-  const [clickStatus, setClickStatus] = useState('Looking for BikeControl…');
+  const [clickStatus, setClickStatus] = useState('Looking for Swift Click…');
   const [clickEvents] = useState(() => new EventTarget());
   useEffect(() => {
     if (!clickEnabled) return;
-    const source = new EventSource('/api/bikecontrol');
+    const source = new EventSource('/api/swift-click');
+    let token = '';
+    let pending = Promise.resolve();
+    const updateFocus = () => {
+      if (!token) return;
+      const state = document.hasFocus() ? 'foreground' : 'background';
+      const url = '/api/swift-click/focus/' + token + '/' + state;
+      pending = pending.then(async () => { await fetch(url, { method: 'POST' }); }).catch(() => {});
+    };
+    source.addEventListener('focus-token', event => {
+      token = event.data;
+      updateFocus();
+    });
+    window.addEventListener('focus', updateFocus);
+    window.addEventListener('blur', updateFocus);
     source.addEventListener('status', event => setClickStatus(event.data));
+    const release = () => clickEvents.dispatchEvent(new Event('hold-cancel'));
+    source.addEventListener('hold', event => {
+      clickEvents.dispatchEvent(new CustomEvent('hold', { detail: JSON.parse(event.data) }));
+    });
     source.onmessage = event => {
       const buttonId = Number(event.data);
-      const action = CLICK_ACTIONS[buttonId];
+      const action = buttonId === OBC_SELECT ? 'Pause / resume' : CLICK_ACTIONS[buttonId];
       if (!action) return;
       setClickStatus(`Received ${action}`);
       clickEvents.dispatchEvent(new CustomEvent('action', { detail: buttonId }));
     };
-    source.onerror = () => setClickStatus('Waiting for BikeControl network mode…');
-    return () => source.close();
+    source.onerror = () => {
+      release();
+      setClickStatus('Waiting for Swift Click…');
+    };
+    return () => {
+      window.removeEventListener('focus', updateFocus);
+      window.removeEventListener('blur', updateFocus);
+      release();
+      source.close();
+    };
   }, [clickEnabled, clickEvents]);
   const [, redrawUploads] = useState(0);
   const [stravaClient] = useState(() => new StravaClient());
@@ -181,13 +207,13 @@ export default function App() {
           <section className="connection-section device-row">
             <div>
               <h2>Zwift Click</h2>
-              <span role="status" className={`connection-status ${clickEnabled && (clickStatus === 'BikeControl connected' || clickStatus.startsWith('Received')) ? 'is-connected' : ''}`}>
-                <i />{clickEnabled ? clickStatus : 'Via BikeControl on this Mac'}
+              <span role="status" className={`connection-status ${clickEnabled && (clickStatus.endsWith(' connected') || clickStatus.startsWith('Received')) ? 'is-connected' : ''}`}>
+                <i />{clickEnabled ? clickStatus : 'Via Swift Click'}
               </span>
             </div>
-            <button className="secondary" aria-label={clickEnabled ? 'Disconnect BikeControl' : 'Connect BikeControl'} onClick={() => {
-              setClickStatus('Looking for BikeControl…');
-              try { localStorage.setItem('kickr.bikeControl', String(!clickEnabled)); } catch { /* Storage is optional. */ }
+            <button className="secondary" aria-label={clickEnabled ? 'Disconnect Zwift Click' : 'Connect Zwift Click'} onClick={() => {
+              setClickStatus('Looking for Swift Click…');
+              try { localStorage.setItem('kickr.swiftClick', String(!clickEnabled)); } catch { /* Storage is optional. */ }
               setClickEnabled(!clickEnabled);
             }}>{clickEnabled ? 'Disconnect' : 'Connect'}</button>
           </section>
