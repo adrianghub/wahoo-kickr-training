@@ -1,3 +1,4 @@
+import { ConfettiBurst } from './tiles/ConfettiBurst';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IntervalWorkoutTile } from './tiles/IntervalWorkoutTile';
 import { WorkoutTemplatesTile } from './tiles/WorkoutTemplatesTile';
@@ -121,7 +122,11 @@ export default function App() {
   const [selectedWorkout, setSelectedWorkout] = useState<WorkoutType>();
   const [workout, setWorkout] = useState<Workout>(() => JSON.parse(localStorage.getItem("workout") || "null") || initial);
   const [testKind, setTestKind] = useState<TestType>(TestType.MIN_20);
+  const [celebration, setCelebration] = useState(0);
   const [mode, setMode] = useState<Mode>("idle");
+  useEffect(() => {
+    if (mode === "running") setCelebration(0);
+  }, [mode]);
   const [freeRideKind, setFreeRideKind] = useState<FreeRideKind>(FreeRideKind.FREE);
 
   const [templateMinutes, setTemplateMinutes] = useState(() => Number(localStorage.getItem('templateMinutes') || 60));
@@ -241,6 +246,7 @@ export default function App() {
         ) : <button className="secondary" onClick={() => setShowConnectionDialog(true)}>Connections</button>}
       </header>
 
+      {celebration > 0 && (mode === 'idle' || mode === 'finished') && <ConfettiBurst key={celebration} />}
       {recording.summary && mode !== 'running' && mode !== 'paused' && <WorkoutSummary key={recording.summary.id} onKeep={() => recording.keep(recording.summary!)} onDiscard={async () => {
         await recording.remove(recording.summary!.id);
         if (mode === 'finished') setMode('idle');
@@ -254,7 +260,7 @@ export default function App() {
         </>
       ) : (
         <>
-          <CurrentTrainingTile clickEvents={clickEvents} recording={recording.actions} trainer={trainer} mode={mode} power={power} cadence={cadence} heartRate={heartRate} heartRateConnected={heartRateConnected} setMode={setMode} steps={trainingSteps} freeRide={freeRide} freeRideKind={freeRideKind} />
+          <CurrentTrainingTile onCelebrate={() => setCelebration(n => n + 1)} clickEvents={clickEvents} recording={recording.actions} trainer={trainer} mode={mode} power={power} cadence={cadence} heartRate={heartRate} heartRateConnected={heartRateConnected} setMode={setMode} steps={trainingSteps} freeRide={freeRide} freeRideKind={freeRideKind} />
         </>
       )
       }

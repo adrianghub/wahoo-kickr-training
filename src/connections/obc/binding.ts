@@ -2,7 +2,7 @@ import { TrainerCommands } from '../../commands';
 import { ObcInput, OBC_SHIFT_UP, OBC_SHIFT_DOWN, OBC_DIFF_UP, OBC_DIFF_DOWN, OBC_SKIP, OBC_PAUSE, OBC_RESUME, OBC_SELECT } from './obc';
 
 export const OBC_STEP_WATTS = 5;
-export const OBC_STEP_RESISTANCE = 5;
+export const OBC_STEP_RESISTANCE = 1;
 
 function pressed(input: ObcInput) {
   return input.state !== 0x00;

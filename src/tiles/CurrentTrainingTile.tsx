@@ -4,13 +4,34 @@ import { fmt, segmentDurationSeconds } from '../utils/utils';
 import { Trainer } from '../connections/ftms/shared';
 import { RecordingActions } from '../recording/useWorkoutRecording';
 import { useScreenWakeLock } from '../utils/useScreenWakeLock';
-import { CLICK_ACTIONS, OBC_HUD_TOGGLE } from '../connections/obc/obc';
+import { CLICK_ACTIONS, OBC_HUD_TOGGLE, OBC_SELECT, OBC_PAUSE, OBC_RESUME } from '../connections/obc/obc';
 import { applyObcInput } from '../connections/obc/binding';
 import { ShortcutsTile } from './ShortcutsTile';
-import { ConfettiBurst } from './ConfettiBurst';
 import { TrainerCommands, TrainerCommandsContext } from '../commands';
 
+// Keep the familiar midpoint and 5-point upper shifts. Spread the lowest
+// five shifts across 0–30 so gear 1 still reaches the trainer minimum.
+const gearLevels = [0, 6, 12, 18, 24, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100];
+const clampGear = (gear: number) => Math.max(1, Math.min(gearLevels.length, Math.round(gear)));
+
+// The trainer accepts integer levels. Interpolate only for display and full-gear taps.
+function gearAt(level: number) {
+  const upper = gearLevels.findIndex(value => value >= level);
+  if (upper <= 0) return 1;
+  const lower = gearLevels[upper - 1];
+  return upper + (level - lower) / (gearLevels[upper] - lower);
+}
+
+function levelAt(gear: number) {
+  const bounded = Math.max(1, Math.min(gearLevels.length, gear));
+  const lower = Math.floor(bounded);
+  const fraction = bounded - lower;
+  const base = gearLevels[lower - 1];
+  return fraction ? Math.round(base + fraction * (gearLevels[lower] - base)) : base;
+}
+
 export interface CurrentTrainingTileData {
+  onCelebrate?: () => void;
   clickEvents?: EventTarget;
   trainer: Trainer;
   recording?: RecordingActions;
@@ -23,26 +44,34 @@ export interface CurrentTrainingTileData {
   steps: Step[] | undefined;
   /** Free ride (open-ended resistance session). When set, steps are ignored. */
   freeRide?: boolean;
-  /** Initial resistance level (0-100) for a free ride. */
-  initialResistance?: number;
+  /** Initial gear (1–20) for a free ride. */
+  initialGear?: number;
   /** Optional variant of a free ride (e.g. the 20-minute FTP test). */
   freeRideKind?: FreeRideKind;
 }
 
-export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, trainer, mode, setMode, power, cadence, heartRate, heartRateConnected, steps, freeRide = false, initialResistance = 50, freeRideKind = FreeRideKind.FREE }: CurrentTrainingTileData) => {
+export const CurrentTrainingTile = ({ onCelebrate, clickEvents, recording: recordingActions, trainer, mode, setMode, power, cadence, heartRate, heartRateConnected, steps, freeRide = false, initialGear = 8, freeRideKind = FreeRideKind.FREE }: CurrentTrainingTileData) => {
   const screenWake = useScreenWakeLock(mode === "running" || mode === "paused");
   const justRide = freeRide && freeRideKind === FreeRideKind.JUST_RIDE;
   const recording = justRide ? undefined : recordingActions;
   const rideLabel = justRide ? 'Just ride · Unrecorded' : freeRideKind === FreeRideKind.FTP20 ? 'FTP test (20min)' : 'Free ride';
   const [zen, setZen] = useState(true);
+  type Direction = 1 | -1;
+  type HoldSource = 'keyboard' | 'click';
+  const [ramp, setRamp] = useState<{ direction: Direction; active: boolean } | null>(null);
+  const hold = useRef<{ direction: Direction; source: HoldSource; timer: number } | null>(null);
+  const writingStep = useRef(false);
   const [lastPress, setLastPress] = useState('');
   const pressSequence = useRef(0);
   const [fullscreen, setFullscreen] = useState(false);
   const [fullscreenAvailable, setFullscreenAvailable] = useState(false);
   const [viewError, setViewError] = useState<string | null>(null);
   const sessionRef = useRef<HTMLElement>(null);
-  const [resistance, setResistance] = useState(initialResistance);
-  const resistanceRef = useRef(initialResistance);
+  const [level, setLevel] = useState(() => gearLevels[clampGear(initialGear) - 1]);
+  const levelRef = useRef(level);
+  const position = gearAt(level);
+  const gear = Math.floor(position);
+  const fineGear = Number(position.toFixed(1));
   useEffect(() => {
     if (typeof document === "undefined") return;
     setFullscreenAvailable(!!document.fullscreenEnabled && !!sessionRef.current?.requestFullscreen);
@@ -50,34 +79,40 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
     document.addEventListener("fullscreenchange", changed);
     return () => document.removeEventListener("fullscreenchange", changed);
   }, []);
-  async function toggleFullscreen() {
+  const wantsFullscreen = useRef(false);
+  async function changeFullscreen(enter: boolean) {
+    wantsFullscreen.current = enter;
+    setViewError(null);
+    const el = sessionRef.current;
+    if (!el || !document.fullscreenEnabled) return;
     try {
-      setViewError(null);
-      if (document.fullscreenElement === sessionRef.current) await document.exitFullscreen();
-      else await sessionRef.current?.requestFullscreen();
+      if (enter && !document.fullscreenElement) {
+        await el.requestFullscreen();
+        // Standard may have been selected during the fullscreen transition.
+        if (!wantsFullscreen.current && document.fullscreenElement === el) await document.exitFullscreen();
+      } else if (!enter && document.fullscreenElement === el) {
+        await document.exitFullscreen();
+      }
     } catch {
-      setViewError("Fullscreen unavailable. You can continue in this view.");
+      if (wantsFullscreen.current === enter) {
+        setViewError(enter ? "Fullscreen unavailable. Select Fullscreen to retry." : "Use Exit fullscreen to return to the window.");
+      }
     }
   }
-  // Best-effort auto-fullscreen whenever zen is shown during an active session.
-  const autoFullscreenRef = useRef(false);
+
+  function selectView(nextZen: boolean) {
+    setZen(nextZen);
+    // Keep the request synchronous with the keydown or click that grants activation.
+    void changeFullscreen(nextZen);
+  }
+
   useEffect(() => {
-    if (!zen || !fullscreenAvailable || document.fullscreenElement === sessionRef.current) return;
-    if (mode !== "running" && mode !== "paused") return;
-    // requestFullscreen must originate from a recent user activation; run it
-    // directly on the session element right when the workout becomes active.
-    const el = sessionRef.current;
-    if (!el) return;
-    void el.requestFullscreen().catch(() => { /* Denied: stay windowed, still usable. */ });
-  }, [zen, fullscreenAvailable, mode]);
-  useEffect(() => {
-    // Let the existing completion summary outside this section remain visible.
-    if (mode !== "finished") return;
-    setZen(false);
-    setConfettiKey(key => key + 1);
-    if (typeof document !== "undefined" && document.fullscreenElement === sessionRef.current) {
-      void document.exitFullscreen().catch(() => setViewError("Exit fullscreen to view your workout summary."));
+    if (fullscreenAvailable && zen && (mode === "running" || mode === "paused")) {
+      void changeFullscreen(true);
     }
+  }, [fullscreenAvailable]);
+  useEffect(() => {
+    if (mode === "finished") selectView(false);
   }, [mode]);
   const [remaining, setRemaining] = useState(0);
   const [elapsed, setElapsed] = useState(0);
@@ -93,7 +128,6 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
   const remainingRef = useRef(0);
   const startedRef = useRef(false);
   const stepListRef = useRef<HTMLOListElement>(null);
-  const [confettiKey, setConfettiKey] = useState<number>(0);
 
   const current = mode === "finished" ? undefined : stepsRef.current[stepIndex] ?? steps?.[stepIndex];
   const totalSeconds = steps?.reduce((sum, s) => sum + segmentDurationSeconds(s), 0) ?? 0;
@@ -112,11 +146,56 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
     list.scrollTo({ top: Math.max(0, Math.min(targetScrollTop, list.scrollHeight - list.clientHeight)), behavior: "smooth" });
   }, [stepIndex, mode, remaining]);
 
+  function endHold(source?: HoldSource, direction?: Direction) {
+    const active = hold.current;
+    if (!active || (source && source !== active.source) || (direction && direction !== active.direction)) return;
+    hold.current = null;
+    window.clearInterval(active.timer);
+    setRamp({ direction: active.direction, active: false });
+  }
+
+  function beginHold(source: HoldSource, direction: Direction) {
+    if (mode !== 'running' || operationRef.current || (!freeRide && !current)) return;
+    if (hold.current?.source === source && hold.current.direction === direction) return;
+    endHold();
+    ++pressSequence.current;
+    setLastPress('');
+    setRamp({ direction, active: true });
+    // Match Swift Click's maximum hold. Never enqueue catch-up steps after a stall.
+    const started = performance.now();
+    const active = { source, direction, timer: 0 };
+    let interval = 0;
+    const step = async () => {
+      if (hold.current !== active) return;
+      const elapsed = performance.now() - started;
+      if (elapsed >= 30000 || operationRef.current) return endHold();
+      // Gradually shorten the time between single-level changes over three seconds.
+      const t = Math.min(1, elapsed / 3000);
+      const delay = freeRide ? Math.round(450 - 250 * t * t * (3 - 2 * t)) : 500;
+      if (delay !== interval) {
+        window.clearInterval(active.timer);
+        interval = delay;
+        active.timer = window.setInterval(step, delay);
+      }
+      if (writingStep.current) return;
+      writingStep.current = true;
+      try {
+        if (freeRide) await shiftGear(direction, true);
+        else await adjustCurrentTarget(direction, true);
+      } finally { writingStep.current = false; }
+    };
+    hold.current = active;
+    void step();
+  }
+
+  useEffect(() => () => endHold(), [trainer, clickEvents]);
+
   function clearTimer() {
     if (timerRef.current) window.clearInterval(timerRef.current);
     timerRef.current = undefined;
   }
   function startOperation(name: string) {
+    endHold();
     operationRef.current = name;
     setOperation(name);
     return ++commandVersion.current;
@@ -128,6 +207,7 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
   }
   function controlFailed(error: unknown, version: number) {
     if (version !== commandVersion.current) return;
+    endHold();
     clearTimer();
     recording?.interrupt("control-error");
     setMode("unknown");
@@ -198,7 +278,7 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
     try {
       await trainer.startOrResume();
       if (version !== commandVersion.current) return;
-      await trainer.setTargetResistance(resistanceRef.current);
+      await trainer.setTargetResistance(levelRef.current);
       if (version !== commandVersion.current) return;
       recording?.start(stepsRef.current);
       setMode("running");
@@ -216,22 +296,29 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
     }, 1000);
   }
 
-  async function adjustResistance(delta: number) {
+  async function shiftGear(delta: number, continuous = false) {
+    if (!continuous) endHold();
     if (operationRef.current || !freeRide || (mode !== "running" && mode !== "paused")) return;
-    const next = Math.max(0, Math.min(100, resistanceRef.current + delta));
-    resistanceRef.current = next;
-    setResistance(next);
+    const previous = levelRef.current;
+    const next = continuous
+      ? Math.max(0, Math.min(100, previous + delta))
+      : levelAt(gearAt(previous) + delta);
+    const display = Number(gearAt(next).toFixed(1));
+    if (next === previous) return display;
+    levelRef.current = next;
+    setLevel(next);
     if (mode === "running") {
       const version = commandVersion.current;
       try { await trainer.setTargetResistance(next); }
       catch (error) { controlFailed(error, version); return; }
       if (version !== commandVersion.current) return;
     }
-    return next;
+    return display;
   }
 
   // Zwift Click V2 keyboard controls
-  function adjustCurrentTarget(delta: number) {
+  async function adjustCurrentTarget(delta: number, continuous = false) {
+    if (!continuous) endHold();
     if (operationRef.current || !current || (mode !== "running" && mode !== "paused")) return;
 
     const nextWatts = Math.max(
@@ -239,6 +326,7 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
       Math.min(1800, stepsRef.current[stepIndexRef.current].watts + delta)
     );
 
+    if (nextWatts === stepsRef.current[stepIndexRef.current].watts) return;
     const nextSteps = stepsRef.current.map((step, index) =>
       index === stepIndexRef.current
         ? { ...step, watts: nextWatts }
@@ -252,8 +340,16 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
     // If paused, the new target will be sent when resuming.
     if (mode === "running") {
       const version = commandVersion.current;
-      void trainer.setTargetPower(nextWatts).catch(error => controlFailed(error, version));
+      try { await trainer.setTargetPower(nextWatts); }
+      catch (error) { controlFailed(error, version); return; }
+      if (version !== commandVersion.current) return;
     }
+  }
+
+  function sendIntervalTarget(watts: number) {
+    endHold();
+    const version = commandVersion.current;
+    void sendTarget(watts).catch(error => controlFailed(error, version));
   }
 
   function skipCurrentStep() {
@@ -275,8 +371,7 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
     setRemaining(remainingRef.current);
 
     recording?.interval(nextIndex, next.watts, "skip");
-    const version = commandVersion.current;
-    void sendTarget(next.watts).catch(error => controlFailed(error, version));
+    sendIntervalTarget(next.watts);
   }
 
   function startWorkoutTimer() {
@@ -310,8 +405,7 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
       setRemaining(remainingRef.current);
 
       recording?.interval(nextIndex, next.watts, "advance");
-      const version = commandVersion.current;
-      void sendTarget(next.watts).catch(error => controlFailed(error, version));
+      sendIntervalTarget(next.watts);
     }, 1000);
   }
 
@@ -338,7 +432,7 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
       await trainer.startOrResume();
       if (version !== commandVersion.current) return;
       if (freeRide) {
-        await trainer.setTargetResistance(resistanceRef.current);
+        await trainer.setTargetResistance(levelRef.current);
         if (version !== commandVersion.current) return;
         recording?.resume();
         setMode("running");
@@ -366,6 +460,7 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
       if (version !== commandVersion.current) return;
       setCommandError(null);
       recording?.finish(completed ? "completed" : "manually-ended");
+      onCelebrate?.();
       if (completed) {
         setMode("finished");
         return;
@@ -391,12 +486,19 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
     skip: () => skipCurrentStep(),
     stop: () => void stop(),
     target: (delta) => adjustCurrentTarget(delta),
-    resistance: (delta) => adjustResistance(delta),
+    resistance: (delta) => {
+      if (justRide) {
+        ++pressSequence.current;
+        setLastPress('');
+      }
+      return shiftGear(delta);
+    },
   };
 
   useEffect(() => {
     return trainer.onConnectionChange(connected => {
       if (!connected) {
+        endHold();
         ++commandVersion.current;
         operationRef.current = null;
         setOperation(null);
@@ -410,7 +512,8 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
 
   useEffect(() => {
     const onClickAction = (event: Event) => {
-      const buttonId = (event as CustomEvent<number>).detail;
+      const id = (event as CustomEvent<number>).detail;
+      const buttonId = id === OBC_SELECT ? (mode === 'paused' ? OBC_RESUME : OBC_PAUSE) : id;
       const label = CLICK_ACTIONS[buttonId];
       if (!label) return;
       const sequence = ++pressSequence.current;
@@ -422,7 +525,7 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
         return;
       }
       if (buttonId === OBC_HUD_TOGGLE) {
-        setZen(value => !value);
+        selectView(!zen);
         report('View toggled');
         return;
       }
@@ -439,9 +542,9 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
         ...commands,
         resistance: async delta => {
           report('Adjusting…');
-          const level = await adjustResistance(delta);
+          const level = await shiftGear(delta);
           if (level === undefined) report('Unconfirmed');
-          else report(mode === 'paused' ? `${level}% on resume` : `Resistance ${level}%`);
+          else report(mode === 'paused' ? `Gear ${level} on resume` : `Gear ${level}`);
         },
         pause: async () => {
           if (mode === 'paused') return report('Already paused');
@@ -456,6 +559,22 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
         skip: () => report('No intervals in Just ride'),
       }, true);
     };
+    const onHold = (event: Event) => {
+      const { direction, pressed } = (event as CustomEvent<{direction: Direction; pressed: boolean}>).detail;
+      if (direction !== 1 && direction !== -1) return;
+      if (pressed === true) beginHold('click', direction);
+      else endHold('click', direction);
+    };
+    const cancelClick = () => endHold('click');
+    const cancelKeyboard = () => endHold('keyboard');
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (['KeyX', 'Equal', 'NumpadAdd'].includes(event.code) || ['x', '+', '='].includes(event.key.toLowerCase())) endHold('keyboard', 1);
+      if (['KeyB', 'Minus', 'NumpadSubtract'].includes(event.code) || ['b', '-', '−'].includes(event.key.toLowerCase())) endHold('keyboard', -1);
+    };
+    clickEvents?.addEventListener('hold', onHold);
+    clickEvents?.addEventListener('hold-cancel', cancelClick);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', cancelKeyboard);
     clickEvents?.addEventListener('action', onClickAction);
     const onKeyDown = (event: KeyboardEvent) => {
       const element = event.target as HTMLElement | null;
@@ -471,18 +590,26 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
         return;
       }
 
+      if (event.ctrlKey && event.altKey && event.shiftKey && !event.metaKey && event.code === "KeyZ") {
+        event.preventDefault();
+        if (!event.repeat) onClickAction(new CustomEvent('action', { detail: OBC_HUD_TOGGLE }));
+        return;
+      }
       if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
 
-      if (event.key.toLowerCase() === "z" && (mode === "running" || mode === "paused")) {
+      if (['x', 'b', '+', '-', '−'].includes(event.key.toLowerCase())) {
         event.preventDefault();
-        setZen(value => !value);
+        beginHold('keyboard', ['x', '+'].includes(event.key.toLowerCase()) ? 1 : -1);
+      } else if (event.key.toLowerCase() === "z" && (mode === "running" || mode === "paused")) {
+        event.preventDefault();
+        selectView(!zen);
       } else if (event.key === "ArrowUp") {
         event.preventDefault();
-        if (freeRide) commands.resistance(5);
+        if (freeRide) commands.resistance(1);
         else commands.target(5);
       } else if (event.key === "ArrowDown") {
         event.preventDefault();
-        if (freeRide) commands.resistance(-5);
+        if (freeRide) commands.resistance(-1);
         else commands.target(-5);
       } else if (event.code === "Space") {
         event.preventDefault();
@@ -500,46 +627,66 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
     window.addEventListener("keydown", onKeyDown);
 
     return () => {
+      clickEvents?.removeEventListener('hold', onHold);
+      clickEvents?.removeEventListener('hold-cancel', cancelClick);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', cancelKeyboard);
       clickEvents?.removeEventListener('action', onClickAction);
       window.removeEventListener("keydown", onKeyDown);
     };
   });
 
+  const gearDisplay = freeRide && <>
+    <strong>{gear}<i>{fineGear !== gear && fineGear.toFixed(1).slice(-2)} / {gearLevels.length}</i></strong>
+    <div className="gear-track" aria-hidden="true">
+      <div style={{ transform: `scaleX(${position / gearLevels.length})` }} />
+    </div>
+  </>;
+  const gearControls = freeRide && (
+    <div className={zen ? "zen-adjust zen-adjust-resist" : "free-ride-gears"} role="group" aria-label="Shift gears">
+      {[-1, 1].map(delta => (
+        <button key={delta} className="secondary"
+          disabled={!!operation || (mode !== "running" && mode !== "paused") || (delta < 0 ? level === 0 : level === 100)}
+          onClick={() => commands.resistance(delta)}>{delta < 0 ? "−1 gear" : "+1 gear"}</button>
+      ))}
+    </div>
+  );
+
   return (
     <TrainerCommandsContext.Provider value={commands}>
-    <section id="session" ref={sessionRef} className={`section workout-view${zen ? " zen-view" : ""}${commandError || mode === "unknown" || (screenWake.enabled && (screenWake.status === "unavailable" || screenWake.status === "released")) ? " has-control-error" : ""}`} aria-label="Active workout">
+    <section id="session" ref={sessionRef} className={`section workout-view${zen ? " zen-view" : ""}${commandError || mode === "unknown" || ((screenWake.status === "unavailable" || screenWake.status === "released")) ? " has-control-error" : ""}`} aria-label="Active workout">
+      {ramp && (
+        <div className="ride-shift" data-direction={ramp.direction} aria-hidden={!ramp.active} role="status" aria-live="off">
+          <span key={freeRide ? gear : current?.watts} aria-hidden="true">{ramp.direction === 1 ? '+' : '−'}</span>
+          {ramp.direction === 1 ? 'Sweat up' : 'Cooling down'}
+          <strong>{freeRide ? 'Gear ' + fineGear : current?.watts + ' W'}</strong>
+        </div>
+      )}
       <div className="workout-view-toolbar">
         <div className="workout-view-toggle" role="group" aria-label="Workout view">
-          <button type="button" aria-pressed={!zen} onClick={() => setZen(false)}>Standard</button>
-          <button type="button" aria-pressed={zen} onClick={() => setZen(true)}>Zen</button>
+          <button type="button" aria-pressed={!zen} onClick={() => selectView(false)}>Standard</button>
+          <button type="button" aria-pressed={zen} onClick={() => selectView(true)}>Zen</button>
         </div>
         {zen && <span className="zen-state">{mode === "running" ? "LIVE SESSION" : mode === "paused" ? "PAUSED" : mode === "finished" ? "COMPLETE" : "STATE UNCONFIRMED"}</span>}
-        <label className="screen-wake-toggle"><input type="checkbox" checked={screenWake.enabled} onChange={event => screenWake.setEnabled(event.target.checked)} />Keep screen on{screenWake.status === "on" ? " · on" : ""}</label>
-        {fullscreenAvailable && <button type="button" className="secondary" onClick={() => void toggleFullscreen()}>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</button>}
+        {fullscreenAvailable && <button type="button" className="secondary" onClick={() => void changeFullscreen(!fullscreen)}>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</button>}
       </div>
       {justRide && lastPress && <small className="ride-input-feedback" role="status">{lastPress}</small>}
-      {screenWake.enabled && (mode === "running" || mode === "paused") && (screenWake.status === "unavailable" || screenWake.status === "released") && <p className="screen-wake-notice" role="status">Screen may sleep — keep this app visible or adjust device settings. <button className="secondary" onClick={screenWake.retry}>Retry screen lock</button></p>}
+      {(mode === "running" || mode === "paused") && (screenWake.status === "unavailable" || screenWake.status === "released") && <p className="screen-wake-notice" role="status">Screen may sleep. <button className="secondary" onClick={screenWake.retry}>Retry</button></p>}
       {viewError && <p role="alert" className="connection-error">{viewError}</p>}
       {operation ? <p role="status">{operation} · waiting for trainer confirmation</p> : null}
       {mode === "unknown" ? <p role="status">Trainer state unknown</p> : null}
       {commandError ? <p className="connection-error" role="alert">{commandError}</p> : null}
-      {confettiKey > 0 && <ConfettiBurst key={confettiKey} />}
       {zen ? <>
         {freeRide ? <>
           <div className="zen-intervals zen-free-info">
             <div><small>MODE</small><strong>{rideLabel}</strong></div>
-            <div><small>ELAPSED</small><strong>{fmt(elapsed)}</strong></div>
           </div>
           <div className="zen-metrics">
             <div className="zen-power"><small>ACTUAL POWER</small><strong>{power ?? "—"}<i>W</i></strong></div>
-            <div className="zen-countdown"><small>RESISTANCE</small><strong>{resistance}<i>%</i></strong></div>
-            <div className="zen-target"><small>ADJUST GEARS</small><strong>{"—"}<i>∞</i></strong></div>
+            <div className="zen-countdown"><small>GEAR</small>{gearDisplay}</div>
+            <div className="zen-target"><small>ELAPSED</small><strong>{fmt(elapsed)}</strong></div>
             <div><small>CADENCE</small><strong>{cadence ?? "—"}<i>RPM</i></strong></div>
             <div><small>HEART RATE</small><strong>{heartRateConnected ? heartRate ?? "—" : "—"}<i>BPM</i></strong></div>
-          </div>
-          <div className="zen-progress">
-            <div><span>SESSION TIME</span><span>{fmt(elapsed)} elapsed</span></div>
-            <progress aria-label="Session time" max={1} value={0} />
           </div>
         </> : <>
           <div className="zen-intervals">
@@ -559,10 +706,7 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
           </div>
         </>}
         <div className="zen-actions">
-          {freeRide ? <div className="zen-adjust zen-adjust-resist" role="group" aria-label="Adjust resistance">
-            <button className="secondary" aria-label="Decrease resistance" disabled={!!operation || (mode !== "running" && mode !== "paused")} onClick={() => commands.resistance(-5)}>−</button>
-            <button className="secondary" aria-label="Increase resistance" disabled={!!operation || (mode !== "running" && mode !== "paused")} onClick={() => commands.resistance(5)}>+</button>
-          </div> : <div className="zen-adjust" role="group" aria-label="Adjust target power">
+          {freeRide ? gearControls : <div className="zen-adjust" role="group" aria-label="Adjust target power">
             <button className="secondary" aria-label="Decrease target by 5 watts" disabled={!!operation || !current || (mode !== "running" && mode !== "paused")} onClick={() => commands.target(-5)}>−5 W</button>
             <button className="secondary" aria-label="Increase target by 5 watts" disabled={!!operation || !current || (mode !== "running" && mode !== "paused")} onClick={() => commands.target(5)}>+5 W</button>
           </div>}
@@ -593,10 +737,6 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
         </aside>}
         <div className="live-session-main">
       {freeRide ? <div className="panel current-step-card free-ride-card">
-        <div className="current-step-heading">
-          <span className="eyebrow">FREE RIDE</span>
-          <span className="current-step-number">OPEN-ENDED SESSION</span>
-        </div>
         <div className="current-step-details">
           <div className="current-step-name">{rideLabel}</div>
           <div className="current-step-metric">
@@ -604,14 +744,11 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
             <strong>{fmt(elapsed)}</strong>
           </div>
           <div className="current-step-metric">
-            <small>RESISTANCE</small>
-            <strong>{resistance}<i>%</i></strong>
+            <small>GEAR</small>
+            {gearDisplay}
           </div>
         </div>
-        <div className="free-ride-gears" role="group" aria-label="Adjust resistance">
-          <button className="secondary" disabled={!!operation || (mode !== "running" && mode !== "paused")} onClick={() => commands.resistance(-10)}>＜ Lower</button>
-          <button className="secondary" disabled={!!operation || (mode !== "running" && mode !== "paused")} onClick={() => commands.resistance(10)}>Raise ＞</button>
-        </div>
+        {gearControls}
       </div> : <div className="panel current-step-card">
         <div className="current-step-heading">
           <span className="eyebrow">CURRENT STEP</span>
@@ -630,12 +767,12 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
         </div>
       </div>}
       <div className="panel session">
-        <div className="session-main">
+        {!freeRide && <div className="session-main">
           <div className="workout-remaining">
             <span>WORKOUT REMAINING</span>
             <strong>{mode === "finished" ? "00:00" : current ? fmt(workoutRemaining) : "—:—"}</strong>
           </div>
-        </div>
+        </div>}
 
         <div className={`session-target${heartRateConnected ? " has-heart-rate" : ""}`}>
           <div className="metric">
@@ -663,10 +800,10 @@ export const CurrentTrainingTile = ({ clickEvents, recording: recordingActions, 
           ) : null}
         </div>
 
-        <div className="progress-track"><div style={{ width: `${totalSeconds ? Math.min(100, elapsed / totalSeconds * 100) : 0}%` }} /></div>
+        {!freeRide && <div className="progress-track"><div style={{ width: `${totalSeconds ? Math.min(100, elapsed / totalSeconds * 100) : 0}%` }} /></div>}
         <div className="session-actions">{mode === "running" ? <button className="secondary" disabled={!!operation} onClick={() => commands.pause()}>Pause</button> : mode === "paused" ? <button className="primary" disabled={!!operation} onClick={() => commands.resume()}>Resume</button> : <button className="primary" disabled>{mode === "finished" ? "Workout complete" : "Trainer state unknown"}</button>}<button className="stop" disabled={mode === "idle" || operation === "Stopping"} onClick={() => commands.stop()}>Stop session</button></div>
       </div>
-      <ShortcutsTile />
+      <ShortcutsTile freeRide={freeRide} />
         </div>
       </div>}
     </section>
