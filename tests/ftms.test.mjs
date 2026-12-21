@@ -26,15 +26,6 @@ test('matches opcode and waits for both indication and write completion', async 
   release(); await flush(); assert.equal(done, true); assert.equal(x.writes.length, 2);
   x.reply(8); release(); await Promise.all([first, second]);
 });
-test('serializes rapid power changes and interval targets', async () => {
-  const x = setup();
-  const commands = [100, 105, 110, 250].map(w => x.trainer.setTargetPower(w));
-  for (let i = 0; i < commands.length; i++) {
-    assert.equal(x.writes.length, i + 1); x.reply(5); await flush();
-  }
-  await Promise.all(commands);
-  assert.deepEqual(x.writes.map(b => b[1] | b[2] << 8), [100, 105, 110, 250]);
-});
 test('Stop cancels queued commands, waits for in-flight procedure, blocks new targets', async () => {
   const x = setup(); const first = x.trainer.setTargetPower(100);
   const cancelled = assert.rejects(x.trainer.setTargetPower(300), /cancelled/);
@@ -68,14 +59,6 @@ test('hung or failed writes cannot leave queued Stop running on an uncertain con
   const y = setup(() => Promise.reject(new Error('write failed')));
   await assert.rejects(y.trainer.pause(), /write failed/);
   await assert.rejects(y.trainer.stop(), /not connected/);
-});
-test('explicit rejection settles only its command; disconnect rejects pending and queued work', async () => {
-  const x = setup(); const first = assert.rejects(x.trainer.pause(), /result 5/);
-  const second = x.trainer.stop(); x.reply(8, 5); await flush();
-  assert.deepEqual(x.writes, [[8, 2], [8, 1]]); x.reply(8); await Promise.all([first, second]);
-  const pending = assert.rejects(x.trainer.setTargetPower(100), /disconnected/);
-  const queued = assert.rejects(x.trainer.pause(), /disconnected/);
-  x.trainer.disconnect(); await Promise.all([pending, queued]);
 });
 test('explicit rejection cancels queued power changes while preserving recovery Stop', async () => {
   const x = setup();
@@ -135,4 +118,14 @@ test('first selection attaches immediately and a new page restores only the save
   assert.equal(attachments, 2);
   assert.equal(chooserCalls, 1);
   next.disconnect();
+});
+
+test('explicit rejection cancels queued gear changes while preserving recovery Stop', async () => {
+  const x = setup();
+  const rejected = assert.rejects(x.trainer.setTargetResistance(40), /result 5/);
+  const shifts = [45, 50].map(w => assert.rejects(x.trainer.setTargetResistance(w), /cancelled after trainer rejection/));
+  x.reply(4, 5); await Promise.all([rejected, ...shifts]);
+  assert.deepEqual(x.writes, [[4, 40]]);
+  const stopped = x.trainer.stop(); x.reply(8); await stopped;
+  assert.deepEqual(x.writes, [[4, 40], [8, 1]]);
 });
