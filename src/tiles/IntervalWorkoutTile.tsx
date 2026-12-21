@@ -56,7 +56,6 @@ export const IntervalWorkoutTile = ({ connected, ftp, mode, runWorkout, workout,
 
   return (
     <section id="builder" className="section">
-      <div className="section-title"><div><div className="eyebrow">DESIGN YOUR SESSION</div><h2>Workout builder</h2></div><div className="pill">AUTO-SAVED LOCALLY</div></div>
       <div className="panel builder">
         <label className="field wide">Workout name<input value={workout.name} onChange={e => setWorkout(w => ({ ...w, name: e.target.value }))} /></label>
         <div className="segment-grid">

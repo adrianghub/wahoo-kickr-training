@@ -1584,6 +1584,52 @@ dialog.connect-dialog-overlay::backdrop { background: rgb(0 0 0 / 65%); }
   .history-dialog :is(th,td) { padding: 10px 6px; }
 }
 
+.ride-home { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin: clamp(20px,4vh,40px) auto; }
+.quick-ride, .workout-option { border: 1px solid #354c40; border-radius: 18px; }
+.quick-ride {
+  position: relative; isolation: isolate; overflow: hidden;
+  padding: clamp(18px,3vw,32px); background: linear-gradient(110deg,#1d3228,#173329 66%,#204734);
+}
+.ride-profile {
+  position: absolute; inset: 0 0 0 auto; width: 65%; height: 100%; z-index: -1;
+  stroke: #97edaa; stroke-width: 1.3; opacity: .46; mask-image: linear-gradient(90deg, transparent, black);
+}
+.quick-ride h2 { font-size: clamp(28px,4vw,40px); letter-spacing: -.04em; margin: 0; }
+.quick-ride p { color: #c4d7cb; margin: 3px 0 20px; }
+.quick-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.quick-actions button { min-width: 134px; font-size: 14px; }
+.quick-actions button:disabled { opacity: .68; }
+.quick-ride small, .workout-option small { display: block; color: #afc4b8; font-size: 13px; }
+.quick-ride small { margin-top: 10px; }
+.workout-option { background: #17231e; }
+.workout-option[open], .workout-option:hover { border-color: #577c64; }
+.workout-option > summary {
+  display: flex; gap: 18px; align-items: center; padding: 20px clamp(16px,3vw,32px);
+  list-style: none; cursor: pointer; border-radius: inherit;
+}
+.workout-option > summary::-webkit-details-marker { display: none; }
+.workout-option > summary svg { color: #a4e4b1; width: 26px; flex: none; }
+.workout-option > summary strong { font: 600 19px 'Space Grotesk',sans-serif; }
+.workout-option small { margin-top: 3px; }
+.workout-option > summary::after {
+  content: ''; margin-left: auto; margin-right: 4px; flex: none; width: 9px; height: 9px;
+  border: solid #9dc6ac; border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.workout-option[open] > summary::after { transform: rotate(225deg); }
+.workout-option > .section { margin: 0 10px 10px; }
+@media (prefers-reduced-motion: no-preference) {
+  .workout-option > summary::after { transition: transform .22s ease; }
+  .workout-option[open] > .section { animation: revealWorkout .22s ease-out; }
+  @keyframes revealWorkout { from { opacity: 0; transform: translateY(-5px); } }
+}
+@media (max-width: 540px) {
+  .ride-profile { width: 48%; opacity: .22; }
+  .quick-actions button { flex: 1; min-width: 0; padding: 13px 6px; font-size: 12px; }
+  .workout-option > summary { gap: 12px; padding: 16px; }
+  .workout-option > summary strong { font-size: 17px; }
+  .workout-option > .section { margin: 0 4px 4px; }
+}
+
 .gear-track {
   width: min(100%, 150px); height: 4px; background: #354e41;
   margin: 6px auto 0; border-radius: 4px; overflow: hidden;

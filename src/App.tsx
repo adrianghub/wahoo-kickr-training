@@ -1,3 +1,4 @@
+import { WorkoutOption } from './tiles/WorkoutOption';
 import { prepareAudio } from './utils/rideAudio';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IntervalWorkoutTile } from './tiles/IntervalWorkoutTile';
@@ -233,12 +234,18 @@ export default function App() {
         if (mode === 'finished') setMode('idle');
       }} session={recording.summary} onDismiss={() => { recording.dismissSummary(); if (mode === 'finished') setMode('idle'); }} onFreeRide={() => { recording.dismissSummary(); startFreeRide(); }} onSaveFtpEstimate={estimate => { setFtp(estimate); setFtpHistory(history => [estimate, ...history]); }} />}
       {mode === "idle" ? (
-        <>
-          <WorkoutTemplatesTile templates={templates} selected={selectedTemplate} onSelect={setSelectedTemplate} connected={trainer.connected} onStart={() => startWorkout(WorkoutType.TEMPLATE)} templateMinutes={templateMinutes} onTemplateMinutesChange={setTemplateMinutes} />
-          <IntervalWorkoutTile workout={workout} setWorkout={setWorkout} ftp={ftp} connected={trainer.connected} mode={mode} runWorkout={() => startWorkout(WorkoutType.INTERVAL)} />
+        <div className="ride-home">
           <FreeRideTile connected={trainer.connected} onStart={() => startFreeRide()} onJustRide={() => startFreeRide(FreeRideKind.JUST_RIDE)} />
-          <FtpTestTile runFtpTest={() => startWorkout(WorkoutType.TEST)} setTestKind={setTestKind} ftp={ftp} setFtp={setFtp} connected={trainer.connected} mode={mode} history={ftpHistory} setHistory={setFtpHistory} onStartFtp20Test={startFtp20Test} />
-        </>
+          <WorkoutOption icon="templates" title="Workout templates" hint="Over/Under, Sweet Spot and Z2">
+            <WorkoutTemplatesTile templates={templates} selected={selectedTemplate} onSelect={setSelectedTemplate} connected={trainer.connected} onStart={() => startWorkout(WorkoutType.TEMPLATE)} templateMinutes={templateMinutes} onTemplateMinutesChange={setTemplateMinutes} />
+          </WorkoutOption>
+          <WorkoutOption icon="intervals" title="Custom intervals" hint="Set your own power targets and recovery times">
+            <IntervalWorkoutTile workout={workout} setWorkout={setWorkout} ftp={ftp} connected={trainer.connected} mode={mode} runWorkout={() => startWorkout(WorkoutType.INTERVAL)} />
+          </WorkoutOption>
+          <WorkoutOption icon="ftp" title="FTP test" hint="20-minute or ramp test">
+            <FtpTestTile runFtpTest={() => startWorkout(WorkoutType.TEST)} setTestKind={setTestKind} ftp={ftp} setFtp={setFtp} connected={trainer.connected} mode={mode} history={ftpHistory} setHistory={setFtpHistory} onStartFtp20Test={startFtp20Test} />
+          </WorkoutOption>
+        </div>
       ) : (
         <>
           <CurrentTrainingTile onCelebrate={() => setCelebration(n => n + 1)} clickEvents={clickEvents} recording={recording.actions} trainer={trainer} mode={mode} power={power} cadence={cadence} heartRate={heartRate} heartRateConnected={heartRateConnected} setMode={setMode} steps={trainingSteps} freeRide={freeRide} freeRideKind={freeRideKind} />

@@ -34,7 +34,6 @@ export const FtpTestTile = ({ connected, mode, runFtpTest, onStartFtp20Test, ftp
 
   return (
     <section id="ftp" className="section">
-      <div className="section-title"><div><div className="eyebrow">MEASURE YOUR ENGINE</div><h2>FTP lab</h2></div><div className="ftp-big"><strong>{ftp}</strong><small>W CURRENT FTP</small></div></div>
       <div className="ftp-grid">
         <div className="panel test-card"><div className="eyebrow">PROTOCOL 01</div><h3>20-minute test</h3><p>Warm-up and preparation, followed by a 20-minute maximal, evenly paced effort. Estimate FTP as 95% of average test power.</p><button className="secondary" disabled={!connected || mode === "running" || !onStartFtp20Test} onClick={onStartFtp20Test}>Start free-ride 20-min test ↗</button>
           <div className="result-entry"><label>Average power during 20 min (W)<input type="number" value={testAverage} onChange={e => setTestAverage(e.target.value)} placeholder="e.g. 240" /></label><button onClick={save20MinResult}>Save FTP result</button></div>
