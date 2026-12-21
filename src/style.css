@@ -1439,6 +1439,11 @@ kbd {
   22%,78% { opacity:1; transform:translate(-50%,-50%) rotate(-4deg); }
   100% { opacity:0; transform:translate(-50%,-65%) scale(.96) rotate(-4deg); }
 }
+.workout-view-toolbar .ride-sound {
+  display:grid; place-items:center; padding:0; width:44px; height:44px; flex:none;
+}
+.workout-view:not(.zen-view) .ride-sound { margin-left:auto; }
+
 .finish-rays { position:absolute; top:28%; left:50%; animation:finishPop 1.12s cubic-bezier(.33,0,.2,1) 1.04s both; }
 .finish-rays i { position:absolute; transform-origin:0 0; }
 .finish-rays i::after {

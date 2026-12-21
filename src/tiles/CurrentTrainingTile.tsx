@@ -1,3 +1,4 @@
+import { playCue, setSounds, soundsEnabled } from '../utils/rideAudio';
 import { SetStateAction, useEffect, useRef, useState } from 'react';
 import { FreeRideKind, Mode, Step } from '../utils/types';
 import { fmt, segmentDurationSeconds } from '../utils/utils';
@@ -56,6 +57,7 @@ export const CurrentTrainingTile = ({ onCelebrate, clickEvents, recording: recor
   const recording = justRide ? undefined : recordingActions;
   const rideLabel = justRide ? 'Just ride · Unrecorded' : freeRideKind === FreeRideKind.FTP20 ? 'FTP test (20min)' : 'Free ride';
   const [zen, setZen] = useState(true);
+  const [audible, setAudible] = useState(soundsEnabled);
   type Direction = 1 | -1;
   type HoldSource = 'keyboard' | 'click';
   const [ramp, setRamp] = useState<{ direction: Direction; active: boolean } | null>(null);
@@ -101,6 +103,7 @@ export const CurrentTrainingTile = ({ onCelebrate, clickEvents, recording: recor
   }
 
   function selectView(nextZen: boolean) {
+    if (nextZen !== zen && (mode === 'running' || mode === 'paused')) playCue(nextZen ? 'zen' : 'standard');
     setZen(nextZen);
     // Keep the request synchronous with the keydown or click that grants activation.
     void changeFullscreen(nextZen);
@@ -313,6 +316,7 @@ export const CurrentTrainingTile = ({ onCelebrate, clickEvents, recording: recor
       catch (error) { controlFailed(error, version); return; }
       if (version !== commandVersion.current) return;
     }
+    if (!continuous || hold.current?.direction === delta) playCue(delta > 0 ? 'up' : 'down', continuous ? .34 : 1);
     return display;
   }
 
@@ -344,12 +348,15 @@ export const CurrentTrainingTile = ({ onCelebrate, clickEvents, recording: recor
       catch (error) { controlFailed(error, version); return; }
       if (version !== commandVersion.current) return;
     }
+    if (!continuous || hold.current?.direction === delta) playCue(delta > 0 ? 'up' : 'down', continuous ? .34 : 1);
   }
 
-  function sendIntervalTarget(watts: number) {
+  function sendIntervalTarget(watts: number, cue: 'skip' | 'interval') {
     endHold();
     const version = commandVersion.current;
-    void sendTarget(watts).catch(error => controlFailed(error, version));
+    void sendTarget(watts).then(() => {
+      if (version === commandVersion.current) playCue(cue);
+    }).catch(error => controlFailed(error, version));
   }
 
   function skipCurrentStep() {
@@ -371,7 +378,7 @@ export const CurrentTrainingTile = ({ onCelebrate, clickEvents, recording: recor
     setRemaining(remainingRef.current);
 
     recording?.interval(nextIndex, next.watts, "skip");
-    sendIntervalTarget(next.watts);
+    sendIntervalTarget(next.watts, 'skip');
   }
 
   function startWorkoutTimer() {
@@ -405,7 +412,7 @@ export const CurrentTrainingTile = ({ onCelebrate, clickEvents, recording: recor
       setRemaining(remainingRef.current);
 
       recording?.interval(nextIndex, next.watts, "advance");
-      sendIntervalTarget(next.watts);
+      sendIntervalTarget(next.watts, 'interval');
     }, 1000);
   }
 
@@ -417,6 +424,7 @@ export const CurrentTrainingTile = ({ onCelebrate, clickEvents, recording: recor
     try {
       await trainer.pause();
       if (version !== commandVersion.current) return;
+      playCue('pause');
       setMode("paused");
       setCommandError(null);
       return true;
@@ -434,6 +442,7 @@ export const CurrentTrainingTile = ({ onCelebrate, clickEvents, recording: recor
       if (freeRide) {
         await trainer.setTargetResistance(levelRef.current);
         if (version !== commandVersion.current) return;
+        playCue('resume');
         recording?.resume();
         setMode("running");
         setCommandError(null);
@@ -442,6 +451,7 @@ export const CurrentTrainingTile = ({ onCelebrate, clickEvents, recording: recor
       }
       await sendTarget(stepsRef.current[stepIndexRef.current].watts);
       if (version !== commandVersion.current) return;
+      playCue('resume');
       recording?.resume();
       setMode("running");
       setCommandError(null);
@@ -460,6 +470,7 @@ export const CurrentTrainingTile = ({ onCelebrate, clickEvents, recording: recor
       if (version !== commandVersion.current) return;
       setCommandError(null);
       recording?.finish(completed ? "completed" : "manually-ended");
+      playCue('finish');
       onCelebrate?.();
       if (completed) {
         setMode("finished");
@@ -668,6 +679,14 @@ export const CurrentTrainingTile = ({ onCelebrate, clickEvents, recording: recor
           <button type="button" aria-pressed={zen} onClick={() => selectView(true)}>Zen</button>
         </div>
         {zen && <span className="zen-state">{mode === "running" ? "LIVE SESSION" : mode === "paused" ? "PAUSED" : mode === "finished" ? "COMPLETE" : "STATE UNCONFIRMED"}</span>}
+        <button type="button" className="secondary ride-sound" aria-label={audible ? "Mute ride sounds" : "Enable ride sounds"}
+          title={audible ? "Mute ride sounds" : "Enable ride sounds"}
+          onClick={() => { setSounds(!audible); setAudible(!audible); }}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M11 4 5 9H2v6h3l6 5Z" />
+            <path d={audible ? "M15 8a6 6 0 0 1 0 8M18 5a10 10 0 0 1 0 14" : "m16 9 6 6m0-6-6 6"} />
+          </svg>
+        </button>
         {fullscreenAvailable && <button type="button" className="secondary" onClick={() => void changeFullscreen(!fullscreen)}>{fullscreen ? "Exit fullscreen" : "Fullscreen"}</button>}
       </div>
       {justRide && lastPress && <small className="ride-input-feedback" role="status">{lastPress}</small>}

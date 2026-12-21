@@ -1,3 +1,4 @@
+import { prepareAudio } from './utils/rideAudio';
 import { ConfettiBurst } from './tiles/ConfettiBurst';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { IntervalWorkoutTile } from './tiles/IntervalWorkoutTile';
@@ -183,17 +184,20 @@ export default function App() {
   useEffect(() => { localStorage.setItem("ftpHistory", JSON.stringify(ftpHistory)); }, [ftpHistory]);
 
   const startWorkout = useCallback((workout: WorkoutType) => {
+    prepareAudio();
     setSelectedWorkout(workout);
     setMode("running");
   }, []);
 
   const startFreeRide = useCallback((kind: FreeRideKind = FreeRideKind.FREE) => {
+    prepareAudio();
     setSelectedWorkout(WorkoutType.FREE_RIDE);
     setFreeRideKind(kind);
     setMode("running");
   }, []);
 
   const startFtp20Test = useCallback(() => {
+    prepareAudio();
     setSelectedWorkout(WorkoutType.FREE_RIDE);
     setFreeRideKind(FreeRideKind.FTP20);
     setMode("running");
