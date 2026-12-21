@@ -59,27 +59,6 @@ export function fmtDurationHm(ms: number): string {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
-/** Default Strava title for a saved session, derived from its plan/session name. */
-export function defaultActivityTitle(session: { name: string }): string {
-  return session.name || "Workout";
-}
-
-/** Default Strava description, auto-generated from the finished session's plan.
- *  The user can edit this before uploading. */
-export function defaultActivityDescription(session: { intervals: { label: string; plannedDurationMs: number; targetPowerW: number | null }[]; ftpW: number | null; name: string }): string {
-  const parts: string[] = [];
-  if (session.intervals.length > 1 && session.intervals.every(i => i.targetPowerW !== null)) {
-    parts.push(`${session.intervals.length} intervals (ERG)`);
-  }
-  const effort = session.intervals.length && session.intervals[0].label?.toLowerCase().includes('test')
-    ? 'Test effort'
-    : session.intervals.length ? 'Structured interval session' : 'Free ride';
-  parts.unshift(effort);
-  const ftp = session.ftpW;
-  if (ftp) parts.push(`FTP ${ftp} W`);
-  return parts.join(' · ');
-}
-
 /** Human label for a session status, distinguishing completed from partial. */
 export function statusLabel(status: string): string {
   switch (status) {

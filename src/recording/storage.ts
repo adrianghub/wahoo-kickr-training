@@ -21,11 +21,13 @@ export class IndexedSessionStore implements SessionStore {
       });
     } finally { db.close(); }
   }
-  async delete(id: string) {
+  async delete(id: string | string[]) {
     const db = await this.open();
     try {
       await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction('sessions', 'readwrite'); tx.objectStore('sessions').delete(id);
+        const tx = db.transaction('sessions', 'readwrite');
+        const store = tx.objectStore('sessions');
+        for (const key of Array.isArray(id) ? id : [id]) store.delete(key);
         tx.oncomplete = () => resolve(); tx.onabort = () => reject(tx.error); tx.onerror = () => reject(tx.error);
       });
     } finally { db.close(); }

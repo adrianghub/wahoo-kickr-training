@@ -1501,6 +1501,89 @@ kbd {
   }
 }
 
+.workout-summary { border: 1px solid #466452; border-radius: 24px; padding: clamp(1.25rem, 3vw, 2rem); background: #111c17; }
+.workout-summary-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin: 1.5rem 0; }
+.workout-summary-metrics dt { color: #adb8b0; font-size: .85rem; }
+.workout-summary-metrics dd { margin: .5rem 0 0; font-size: clamp(1.3rem, 3vw, 2rem); font-weight: 650; }
+.workout-summary .muted { color: #adb8b0; font-size: .8rem; }
+
+.delete-recording { color: #f1b4a8; }
+
+
+.connect-dialog-content { max-height: 90vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #466452 #101715; }
+.connect-dialog-content > h1 { margin-bottom: 2rem; }
+@media (max-width: 480px) { .workout-history-item { flex-wrap: wrap; } .workout-history-item > details { flex-basis: 100%; } }
+
+dialog.connect-dialog-overlay {
+  inset: 0;
+  margin: 0;
+  padding: 16px;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+dialog.connect-dialog-overlay::backdrop { background: rgb(0 0 0 / 65%); }
+.connect-dialog-content {
+  box-sizing: border-box;
+  width: min(100%, 460px);
+  min-width: 0;
+  max-height: calc(100dvh - 32px);
+  overscroll-behavior: contain;
+}
+.connect-dialog-content > h1 { font-size: 1.6rem; margin: 0 0 .65rem; }
+.device-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid #304139;
+  padding: 14px 0;
+}
+.device-row h2 { font-size: 1rem; margin: 0 0 4px; }
+.device-row .connection-status { font-size: .8rem; }
+.connection-status i { flex: 0 0 8px; }
+.device-row button { padding: 9px 13px; }
+.connect-dialog-content .connection-footer { margin-top: 8px; }
+
+.session-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin: 1rem 0; }
+.workout-summary summary { cursor: pointer; }
+.share-result { flex-basis: 100%; color: #b8c8bd; overflow-wrap: anywhere; }
+.share-result a { color: #a4e4b1; }
+.workout-summary-metrics { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.header-controls { flex-wrap: wrap; }
+.history-dialog {
+  color: #eef5ef; background: #101915; border: 1px solid #354c40;
+  border-radius: 22px; padding: 0; width: min(940px, 96vw); margin: auto;
+  box-shadow: 0 24px 80px #0008;
+}
+.history-dialog::backdrop { background: #020906c9; }
+.history-body { display: flex; flex-direction: column; gap: 16px; max-height: 88dvh; padding: clamp(14px, 3vw, 30px); }
+.history-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.history-bar h2 { margin: 4px 0 0; }
+.history-tools { justify-content: flex-end; color: #b6c8bc; font-size: .9rem; }
+.history-tools span { margin-right: auto; }
+.history-tools button { padding: 9px 13px; }
+.history-tools .delete-recording { color: #ffbaae; background: #392423; border-color: #70443d; }
+.history-dialog button:disabled { opacity: .48; }
+.history-scroll { overflow: auto; overscroll-behavior: contain; }
+.history-dialog table { width: 100%; border-spacing: 0; text-align: left; font-variant-numeric: tabular-nums; }
+.history-dialog :is(th,td) { padding: 13px 10px; border-bottom: 1px solid #2e4036; white-space: nowrap; }
+.history-dialog thead th { position: sticky; top: 0; background: #1b2b23; color: #b5cbbb; font-size: .83rem; }
+.history-dialog tr[data-selected="true"] { background: #21392c; }
+.history-dialog input[type="checkbox"] { width: 18px; height: 18px; accent-color: #a4e4b1; cursor: pointer; }
+.history-dialog .history-name { text-align: left; font-size: 1rem; color: #ebf8ef; padding: 0; background: none; border: 0; }
+.history-name:hover { color: #a4e4b1; }
+.history-name small { display: block; color: #adc1b4; font-weight: 400; margin-top: 5px; }
+.history-dialog td[colspan] { white-space: normal; color: #b6c8bc; font-size: .9rem; }
+@media (max-width: 640px) {
+  .history-tools span { flex-basis: 100%; }
+  .history-tools button { flex: 1; }
+  .history-dialog :is(th,td) { padding: 10px 6px; }
+}
+
 .gear-track {
   width: min(100%, 150px); height: 4px; background: #354e41;
   margin: 6px auto 0; border-radius: 4px; overflow: hidden;
