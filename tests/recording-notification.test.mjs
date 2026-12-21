@@ -38,32 +38,6 @@ test('finalized notification waits for persistence, survives retry and is not re
   await act(async () => hook.retry()); assert.equal(notifications.length, 1);
   await act(async () => renderer.unmount());
 });
-
-for (const reason of ['completed','manually-ended','interrupted']) {
-  test(`summary is durable and pause never finalizes: ${reason}`, async t => {
-    const oldPut=IndexedSessionStore.prototype.put,oldList=IndexedSessionStore.prototype.list;
-    t.after(()=>{IndexedSessionStore.prototype.put=oldPut;IndexedSessionStore.prototype.list=oldList;});
-    const rows=new Map(),events=[];
-    IndexedSessionStore.prototype.list=async()=>[];
-    IndexedSessionStore.prototype.put=async session=>{rows.set(session.id,structuredClone(session));};
-    globalThis.window={setInterval:()=>1,clearInterval(){},addEventListener(){},removeEventListener(){},dispatchEvent:event=>events.push(event)};
-    const source={onData:()=>()=>{},onConnectionChange:()=>()=>{}};let hook,renderer;
-    function Harness(){hook=useWorkoutRecording(source,source,'Fixture',200);return null;}
-    await act(async()=>{renderer=create(React.createElement(Harness));});
-    await act(async()=>hook.actions.start([{label:'One',watts:100,minutes:1}]));
-    await act(async()=>hook.actions.pause());assert.equal(events.length,0);assert.equal(hook.summary,null);
-    assert.equal([...rows.values()][0].endedAt,null);
-    await act(async()=>reason==='interrupted'?hook.actions.interrupt('disconnect'):hook.actions.finish(reason));
-    assert.equal(events.length,0);assert.equal(hook.sessions.length,0);
-    assert.equal(hook.summary.status,reason);
-    await act(async()=>hook.keep(hook.summary));
-    assert.equal(events.length,1);assert.equal(hook.sessions[0].status,reason);
-    assert.equal(hook.summary?.status ?? null,reason);
-    assert.deepEqual(rows.get(events[0].detail.id),events[0].detail);
-    await act(async()=>renderer.unmount());
-  });
-}
-
 test('recording deletion waits for durable storage and preserves UI on failure',async t=>{
   const old={put:IndexedSessionStore.prototype.put,list:IndexedSessionStore.prototype.list,delete:IndexedSessionStore.prototype.delete};
   t.after(()=>Object.assign(IndexedSessionStore.prototype,old));

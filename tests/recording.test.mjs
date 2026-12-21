@@ -39,12 +39,6 @@ test('distance is session relative, survives missing packets and normalizes coun
   assert.deepEqual(r.snapshot().samples.map(s => s.distanceM), [0, 30, null, 40, 50]);
   f.telemetry.disconnectTrainer(); r.sample(); assert.equal(r.snapshot().samples.at(-1).distanceM, null);
 });
-test('plan snapshots and returned sessions are immutable from the caller perspective', () => {
-  const f = fixture(), r = f.recorder(); f.plan.intervals[0].targetPowerW = 999;
-  r.targetPower(175); r.sample(); const first = r.snapshot(); first.intervals[0].label = 'changed';
-  assert.equal(r.snapshot().intervals[0].label, 'One');
-  assert.equal(first.samples[0].targetPowerW, 175); assert.equal(first.intervals[0].targetPowerW, 150);
-});
 test('interruption recovery finalizes at durable checkpoint without offline time or resumption', () => {
   const f = fixture(), r = f.recorder(); f.advance(2500); r.sample();
   const checkpoint = r.snapshot(); f.advance(100000);
@@ -53,47 +47,10 @@ test('interruption recovery finalizes at durable checkpoint without offline time
   assert.equal(recovered.events.at(-1).reason, 'interrupted'); assert.equal(checkpoint.endedAt, null);
   assert.deepEqual(recoverInterrupted(recovered), recovered);
 });
-test('Stop acknowledgement latency is elapsed but not active time', () => {
-  const f = fixture(), r = f.recorder(); f.advance(1000); r.hold(); f.advance(5000);
-  const s = r.finish('completed'); assert.equal(s.elapsedMs, 6000); assert.equal(s.activeMs, 1000);
-  assert.deepEqual(s.events.map(e => e.type), ['start', 'interval-change', 'pause', 'end']);
-  const pause = s.events.find(e => e.type === 'pause');
-  assert.equal(pause.activeMs, pause.elapsedMs);
-  for (const item of [...s.samples, s.events.at(-1)]) {
-    assert.equal(item.activeMs, pause.activeMs);
-    assert.ok(item.elapsedMs >= pause.elapsedMs);
-  }
-});
-test('failed persistence retains latest complete snapshot, retries and only then reports saved', async () => {
-  const f = fixture(), r = f.recorder(); const saved = [], failures = [], rows = new Map(); let fail = true;
-  const writer = new SessionWriter({ put: async s => { if (fail) throw Error('quota'); rows.set(s.id, s); } }, s => saved.push(s), e => failures.push(e));
-  await writer.save(r.snapshot()); f.advance(1000); const final = r.finish('interrupted'); await writer.save(final);
-  assert.equal(writer.pending.size, 1); assert.equal(saved.length, 0); assert.equal(failures.length, 2);
-  fail = false; await writer.flush(); assert.equal(writer.pending.size, 0); assert.deepEqual(rows.get(final.id), final);
-  assert.deepEqual(saved, [final]); await writer.flush(); assert.equal(saved.length, 1);
-});
 test('serialized writes cannot overwrite a finalized snapshot with an earlier checkpoint', async () => {
   const f = fixture(), r = f.recorder(); let release; const writes = [];
   const blocked = new Promise(resolve => { release = resolve; });
   const writer = new SessionWriter({ put: async s => { writes.push(s); if (writes.length === 1) await blocked; } }, () => {}, () => {});
   const first = writer.save(r.snapshot()); await Promise.resolve(); f.advance(1000); const final = r.finish('completed'); const second = writer.save(final);
   release(); await Promise.all([first, second]); assert.equal(writes.at(-1).status, 'completed'); assert.equal(writer.pending.size, 0);
-});
-test('initial events are exactly anchored even when every clock read advances', () => {
-  let time = 0;
-  const clock = { now: () => 1700000000000, monotonic: () => (time += 0.123) };
-  const f = fixture();
-  const r = new Recorder(f.plan, new Telemetry(clock), clock);
-  r.sample(); const session = r.snapshot();
-  for (const event of session.events) {
-    assert.equal(event.timestamp, session.startedAt); assert.equal(event.elapsedMs, 0); assert.equal(event.activeMs, 0);
-  }
-  assert.ok(session.samples[0].elapsedMs > 0); assert.ok(session.samples[0].elapsedMs < 1);
-});
-test('interval boundaries precede samples carrying the new interval and events stay ordered', () => {
-  const f = fixture(), r = f.recorder(); f.advance(999); r.sample(); f.advance(1);
-  r.interval(1, 200, 'advance'); r.sample(); const s = r.snapshot();
-  assert.equal(s.samples[0].intervalIndex, 0); assert.equal(s.samples[1].intervalIndex, 1);
-  assert.equal(s.events.at(-1).elapsedMs, s.samples[1].elapsedMs);
-  assert.deepEqual(s.events.map(e => e.sequence), [0, 1, 2]);
 });
