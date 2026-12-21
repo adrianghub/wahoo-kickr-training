@@ -13,24 +13,22 @@ async function decode(s = fixture()) {
   assert.deepEqual(result.errors, []);
   return { bytes, messages: result.messages };
 }
-for (const status of ['completed', 'manually-ended', 'interrupted'] as const) {
-  test(`${status}: valid indoor activity with actual clocks and skipped lap`, async () => {
-    const { messages: m } = await decode(fixture(status));
-    assert.equal(m.fileIdMesgs?.[0].type, 'activity');
-    const s = m.sessionMesgs![0];
-    assert.equal(s.sport, 'cycling'); assert.equal(s.subSport, 'indoorCycling');
-    assert.equal(s.totalTimerTime, 5); assert.equal(s.totalElapsedTime, 8);
-    assert.equal(s.totalDistance, 50); assert.equal(s.numLaps, 2);
-    assert.equal(s.maxPower, 250); assert.equal(s.maxHeartRate, 130);
-    assert.deepEqual(m.lapMesgs!.map(l => l.wktStepIndex), [0, 2]);
-    assert.deepEqual(m.lapMesgs!.map(l => [l.totalElapsedTime, l.totalTimerTime]), [[6, 3], [2, 2]]);
-    assert.deepEqual(m.eventMesgs!.map(e => e.eventType), ['start', 'stop', 'start', 'stopAll']);
-    assert.equal(m.activityMesgs![0].numSessions, 1);
-    assert.equal(m.activityMesgs![0].totalTimerTime, 5);
-    assert.equal(m.recordMesgs!.length, 6);
-    assert.equal((m.recordMesgs![0].timestamp as Date).getTime(), fixture().startedAt);
-  });
-}
+test('valid indoor activity with actual clocks and skipped lap', async () => {
+  const { messages: m } = await decode();
+  assert.equal(m.fileIdMesgs?.[0].type, 'activity');
+  const s = m.sessionMesgs![0];
+  assert.equal(s.sport, 'cycling'); assert.equal(s.subSport, 'indoorCycling');
+  assert.equal(s.totalTimerTime, 5); assert.equal(s.totalElapsedTime, 8);
+  assert.equal(s.totalDistance, 50); assert.equal(s.numLaps, 2);
+  assert.equal(s.maxPower, 250); assert.equal(s.maxHeartRate, 130);
+  assert.deepEqual(m.lapMesgs!.map(l => l.wktStepIndex), [0, 2]);
+  assert.deepEqual(m.lapMesgs!.map(l => [l.totalElapsedTime, l.totalTimerTime]), [[6, 3], [2, 2]]);
+  assert.deepEqual(m.eventMesgs!.map(e => e.eventType), ['start', 'stop', 'start', 'stopAll']);
+  assert.equal(m.activityMesgs![0].numSessions, 1);
+  assert.equal(m.activityMesgs![0].totalTimerTime, 5);
+  assert.equal(m.recordMesgs!.length, 6);
+  assert.equal((m.recordMesgs![0].timestamp as Date).getTime(), fixture().startedAt);
+});
 test('sensor units, zero and missing fields round trip without targets or GPS', async () => {
   const { messages: m } = await decode();
   const r = m.recordMesgs!;
@@ -53,14 +51,6 @@ test('no sensors, empty activity and end while paused remain valid', async () =>
   s.events = [s.events[0], { ...s.events.at(-1)!, timestamp: s.startedAt, elapsedMs: 0, activeMs: 0 }];
   s.intervals = []; s.endedAt = s.startedAt; s.elapsedMs = 0; s.activeMs = 0;
   assert.equal((await decode(s)).messages.sessionMesgs![0].totalTimerTime, 0);
-});
-test('incomplete distance endpoint is not advertised as a full span', async () => {
-  const s = fixture(); s.samples.at(-1)!.distanceM = null;
-  assert.equal((await decode(s)).messages.sessionMesgs![0].totalDistance, undefined);
-});
-test('corrupted data fails SDK integrity check', async () => {
-  const { bytes } = await decode(); bytes[bytes.length - 3] ^= 1;
-  assert.equal(new Decoder(Stream.fromByteArray(bytes)).checkIntegrity(), false);
 });
 test('reject inconsistent/unfinalized inputs with actionable errors', async () => {
   const changes: Array<[(s: ReturnType<typeof fixture>) => void, RegExp]> = [

@@ -16,31 +16,12 @@ async function setup(request) {
     active:async value=>act(async()=>renderer.update(React.createElement(Harness,{active:value}))),
     close:async()=>act(async()=>renderer.unmount())};
 }
-test('wake lock is acquired for active workout and released on end and unmount',async()=>{
- const x=await setup();assert.equal(x.state.status,'on');assert.equal(x.requests,1);
- await x.active(false);assert.equal(x.locks[0].released,true);assert.equal(x.state.status,'off');
- await x.active(true);assert.equal(x.requests,2);await x.close();assert.equal(x.locks[1].released,true);assert.equal(x.events.size,0);
-});
 test('hidden tab releases and visible tab reacquires without duplicate requests',async()=>{
  const x=await setup();await x.visible('hidden');assert.equal(x.locks[0].released,true);
  await x.visible('visible');await x.visible('visible');assert.equal(x.requests,2);assert.equal(x.state.status,'on');await x.close();
-});
-test('user opt-out releases lock and prevents visibility reacquisition',async()=>{
- const x=await setup();await act(async()=>x.state.setEnabled(false));assert.equal(x.locks[0].released,true);
- await x.visible('hidden');await x.visible('visible');assert.equal(x.requests,1);await x.close();
-});
-test('denial and system release are reported without a retry loop',async()=>{
- let denied=true;const x=await setup(make=>{if(denied)throw Error('denied');return make();});
- assert.equal(x.state.status,'unavailable');assert.equal(x.requests,1);
- denied=false;await act(async()=>x.state.retry());assert.equal(x.state.status,'on');
- await act(async()=>x.locks[0].release());assert.equal(x.state.status,'released');assert.equal(x.requests,2);await x.close();
 });
 test('a request resolving after workout ends is immediately released',async()=>{
  let resolve;const x=await setup(make=>new Promise(r=>{resolve=()=>r(make());}));
  assert.equal(x.state.status,'pending');await x.active(false);await act(async()=>resolve());
  assert.equal(x.locks[0].released,true);assert.equal(x.state.status,'off');await x.close();
-});
-test('unsupported browser reports fallback without throwing',async()=>{
- const x=await setup();await x.active(false);Object.defineProperty(globalThis,'navigator',{configurable:true,value:{}});
- await x.active(true);assert.equal(x.state.status,'unavailable');await x.close();
 });

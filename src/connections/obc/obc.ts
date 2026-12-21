@@ -1,7 +1,7 @@
 /**
  * OpenBikeControl (OBC) protocol primitives.
  *
- * A controller (or a bridge like BikeControl exposing one) reports button
+ * A controller (or a bridge like Swift Click exposing one) reports button
  * presses as a binary message: byte 0 = message type (0x01 = button state),
  * then (buttonId, state) pairs. We subscribe to the Button State
  * characteristic over Web Bluetooth and map standard button IDs onto the app's
@@ -71,8 +71,8 @@ const APP_VERSION = '0.1.0';
 const SUPPORTED_BUTTONS = [0x01, 0x02, 0x14, 0x30, 0x31, 0x32, 0x33, 0x34];
 
 /** Build the App Information message: [0x04, version, appIdLen, appId..., versionLen, version..., count, buttons...]. */
-export function buildAppInfo(buttons = SUPPORTED_BUTTONS): number[] {
-  const appId = [...new TextEncoder().encode(APP_ID)];
+export function buildAppInfo(buttons = SUPPORTED_BUTTONS, profile = APP_ID): number[] {
+  const appId = [...new TextEncoder().encode(profile)];
   const version = [...new TextEncoder().encode(APP_VERSION)];
   return [0x04, 0x01, appId.length, ...appId, version.length, ...version, buttons.length, ...buttons];
 }

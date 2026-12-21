@@ -85,13 +85,14 @@ export function useWorkoutRecording(trainer: Trainer, monitor: HeartRateMonitor,
       if (!state.writer.pending.size) setError(null);
     } catch { setError('Workout history could not be loaded. Keep this tab open and retry storage.'); }
   };
-  const remove = async (id: string) => {
-    if (state.recorder?.snapshot().id === id) throw new Error('Finish the active workout before deleting it.');
+  const remove = async (id: string | string[]) => {
+    const ids = new Set(Array.isArray(id) ? id : [id]);
+    if (state.recorder && ids.has(state.recorder.snapshot().id)) throw new Error('Finish the active workout before deleting it.');
     await state.writer.flush();
-    if (state.writer.pending.has(id)) throw new Error('Save the workout successfully before deleting it.');
+    if ([...ids].some(key => state.writer.pending.has(key))) throw new Error('Save the workout successfully before deleting it.');
     await state.store.delete(id);
-    setSessions(previous => previous.filter(session => session.id !== id));
-    setSummary(previous => previous?.id === id ? null : previous);
+    setSessions(previous => previous.filter(session => !ids.has(session.id)));
+    setSummary(previous => previous && ids.has(previous.id) ? null : previous);
   };
   const draft = sessions.find(session => session.awaitingReview);
   const keep = async (session: WorkoutSession) => {
@@ -103,6 +104,8 @@ export function useWorkoutRecording(trainer: Trainer, monitor: HeartRateMonitor,
     setSessions(previous => previous.map(item => item.id === saved.id ? saved : item));
     setSummary(saved);
     window.dispatchEvent(new CustomEvent('workout-session-finalized', { detail: saved }));
+    return saved;
   };
-  return { actions, keep, sessions: sessions.filter(session => !session.awaitingReview), summary: draft ?? summary, remove, dismissSummary: () => setSummary(null), error, retry };
+  const savedSessions = useMemo(() => sessions.filter(session => !session.awaitingReview), [sessions]);
+  return { actions, keep, sessions: savedSessions, summary: draft ?? summary, remove, dismissSummary: () => setSummary(null), error, retry };
 }

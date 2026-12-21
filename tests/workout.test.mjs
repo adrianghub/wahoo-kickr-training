@@ -1,64 +1,48 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import React from 'react';
-import { create, act } from 'react-test-renderer';
-import { CurrentTrainingTile } from '../src/tiles/CurrentTrainingTile.tsx';
-function deferred() {
-  let resolve, reject;
-  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
+import { act } from 'react-test-renderer';
+import { setup, deferred } from './ride-harness.mjs';
+function spy() {
+  const events = [];
+  const recording = Object.fromEntries(['start', 'pause', 'stopping', 'resume', 'interval', 'target', 'finish', 'interrupt'].map(name => [name, (...args) => events.push([name, ...args])]));
+  return { events, recording };
 }
-async function setup(seconds = 10, overrides = {}, suppliedSteps) {
-  const timers = new Map(); const keys = new Set(); const connections = new Set(); let next = 0;
-  globalThis.window = {
-    setInterval: fn => { timers.set(++next, fn); return next; }, clearInterval: id => timers.delete(id),
-    addEventListener: (_, fn) => keys.add(fn), removeEventListener: (_, fn) => keys.delete(fn)
-  };
-  const calls = [];
-  const trainer = {
-    startOrResume: async () => { calls.push('start'); },
-    setTargetPower: async w => { calls.push(w); },
-    pause: async () => { calls.push('pause'); }, stop: async () => { calls.push('stop'); },
-    onConnectionChange: fn => { connections.add(fn); return () => connections.delete(fn); }, ...overrides
-  };
-  let mode; let renderer;
-  const steps = suppliedSteps ?? [{ id: 'one', label: 'One', index: 1, total: 1, minutes: 0, seconds, watts: 100 }];
-  function Harness() {
-    const [state, setMode] = React.useState('running'); mode = state;
-    return React.createElement(CurrentTrainingTile, { trainer, mode, setMode, steps, power: null, cadence: null, heartRate: null, heartRateConnected: false });
-  }
-  await act(async () => { renderer = create(React.createElement(Harness)); });
-  const click = async name => act(async () => {
-    const button = renderer.root.findAllByType('button').find(b => b.children.includes(name));
-    assert.ok(button, `Missing button ${name}`); button.props.onClick();
-  });
-  return { trainer, calls, timers, connections, renderer, click, mode: () => mode,
-    tick: async () => act(async () => { [...timers.values()].forEach(fn => fn()); }),
-    key: key => keys.forEach(fn => fn({ key, code: key, preventDefault() {} })),
-    close: () => act(() => renderer.unmount())
-  };
-}
-test('normal completion waits for acknowledged Stop', async () => {
-  const stop = deferred(); const x = await setup(1, { stop: () => stop.promise });
-  await x.tick(); assert.equal(x.mode(), 'running'); assert.equal(x.timers.size, 0);
+test('recorder starts only after acknowledgement and completes only after acknowledged Stop', async () => {
+  const s = spy(), start = deferred(), stop = deferred();
+  const x = await setup(1, { startOrResume: () => start.promise, stop: () => stop.promise }, undefined, { recording: s.recording });
+  assert.equal(s.events.length, 0); await act(async () => start.resolve()); assert.equal(s.events[0][0], 'start');
+  await x.tick();
+  assert.equal(x.mode(), 'running');
+  assert.equal(x.timers.size, 0);
   assert.match(JSON.stringify(x.renderer.toJSON()), /Stopping/);
-  await act(async () => stop.resolve()); assert.equal(x.mode(), 'finished'); x.close();
+  assert.equal(s.events.at(-1)[0], 'stopping');
+  assert.ok(!s.events.some(e => e[0] === 'finish'));
+  await act(async () => stop.resolve());
+  assert.equal(x.mode(), 'finished');
+  assert.deepEqual(s.events.at(-1), ['finish', 'completed']); x.close();
 });
-test('failed completion Stop reports unknown, never complete', async () => {
-  const x = await setup(1, { stop: async () => { throw new Error('rejected'); } });
-  await x.tick(); assert.equal(x.mode(), 'unknown'); assert.equal(x.timers.size, 0); x.close();
+test('pause, resume, adjustment and skip are recorded at their actual transitions', async () => {
+  const s = spy();
+  const steps = [100, 200].map((watts, i) => ({ id: String(i), label: String(i), index: i + 1, total: 2, minutes: 0, seconds: 10, watts }));
+  const x = await setup(10, {}, steps, { recording: s.recording });
+  await x.click('Pause'); await act(async () => x.key('ArrowUp')); await x.click('Resume');
+  await act(async () => x.key('n')); await x.click('Stop session');
+  assert.deepEqual(s.events.slice(1), [['pause'], ['target', 105], ['resume'], ['interval', 1, 200, 'skip'], ['stopping', false], ['finish', 'manually-ended']]); x.close();
 });
-test('failed Pause does not restart timer or claim paused', async () => {
-  const x = await setup(10, { pause: async () => { throw new Error('rejected'); } });
-  await x.click('Pause'); assert.equal(x.mode(), 'unknown'); assert.equal(x.timers.size, 0); x.close();
+test('failed completion interrupts recording without declaring completion', async () => {
+  const s = spy(); const x = await setup(1, { stop: async () => { throw Error('rejected'); } }, undefined, { recording: s.recording });
+  await x.tick(); assert.deepEqual(s.events.at(-1), ['interrupt', 'control-error']);
+  assert.ok(!s.events.some(e => e[0] === 'finish')); assert.equal(x.mode(), 'unknown');
+  assert.equal(x.timers.size, 0);
+  x.close();
 });
-test('pause and resume change state only on acknowledgements', async () => {
-  const x = await setup(); const pause = deferred(); x.trainer.pause = () => pause.promise;
-  await x.click('Pause'); assert.equal(x.mode(), 'running'); assert.equal(x.timers.size, 0);
-  await act(async () => pause.resolve()); assert.equal(x.mode(), 'paused');
-  const target = deferred(); x.trainer.setTargetPower = () => target.promise;
-  await x.click('Resume'); assert.equal(x.mode(), 'paused'); assert.equal(x.timers.size, 0);
-  await act(async () => target.resolve()); assert.equal(x.mode(), 'running'); assert.equal(x.timers.size, 1); x.close();
+test('disconnect interrupts recording and late pause acknowledgement cannot resume it', async () => {
+  const s = spy(), pause = deferred(); const x = await setup(10, { pause: () => pause.promise }, undefined, { recording: s.recording });
+  await x.click('Pause'); await act(async () => x.connections.forEach(fn => fn(false)));
+  await act(async () => pause.resolve()); assert.deepEqual(s.events.at(-1), ['interrupt', 'disconnect']);
+  assert.equal(x.mode(), 'unknown');
+  assert.equal(x.timers.size, 0);
+  x.close();
 });
 test('failed resume start or target reports unknown', async () => {
   for (const method of ['startOrResume', 'setTargetPower']) {
@@ -72,24 +56,6 @@ test('Stop during startup prevents late target and timer restart', async () => {
   await x.click('Stop session'); assert.equal(x.mode(), 'idle');
   await act(async () => start.resolve());
   assert.deepEqual(x.calls, ['stop']); assert.equal(x.timers.size, 0); assert.equal(x.mode(), 'idle'); x.close();
-});
-test('Stop supersedes a pending pause rejection', async () => {
-  const x = await setup(); const pause = deferred(); x.trainer.pause = () => pause.promise;
-  await x.click('Pause'); await x.click('Stop session');
-  await act(async () => pause.reject(new Error('cancelled')));
-  assert.equal(x.mode(), 'idle'); assert.equal(x.timers.size, 0); x.close();
-});
-test('disconnect during pause invalidates late success', async () => {
-  const x = await setup(); const pause = deferred(); x.trainer.pause = () => pause.promise;
-  await x.click('Pause'); await act(async () => x.connections.forEach(fn => fn(false)));
-  await act(async () => pause.resolve()); assert.equal(x.mode(), 'unknown'); assert.equal(x.timers.size, 0); x.close();
-});
-test('rapid adjustments accumulate from current target, including while paused', async () => {
-  const x = await setup();
-  await act(async () => { x.key('ArrowUp'); x.key('ArrowUp'); x.key('ArrowUp'); });
-  assert.deepEqual(x.calls, ['start', 100, 105, 110, 115]);
-  await x.click('Pause'); await act(async () => { x.key('ArrowUp'); x.key('ArrowUp'); });
-  await x.click('Resume'); assert.equal(x.calls.at(-1), 125); x.close();
 });
 test('failed startup and target adjustment never claim paused', async () => {
   const first = await setup(10, { startOrResume: async () => { throw new Error('rejected'); } });

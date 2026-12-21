@@ -192,8 +192,8 @@ export class FtmsTrainer implements Trainer {
       // A rejected procedure must not be followed by stale queued targets.
       // Keep control procedures, particularly Stop, available for recovery.
       this.queue = this.queue.filter(queued => {
-        if (queued.bytes[0] !== 0x05) return true;
-        queued.reject(new Error("Power change cancelled after trainer rejection."));
+        if (queued.bytes[0] !== 0x05 && queued.bytes[0] !== 0x04) return true;
+        queued.reject(new Error("Target change cancelled after trainer rejection."));
         return false;
       });
     }

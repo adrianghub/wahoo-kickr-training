@@ -18,24 +18,11 @@ npm ci --prefix packages/fit-export
 npm run dev
 ```
 
-### Optional Strava service
-
-For recording/FIT dependencies and initial setup, see [Local workout flow](docs/workout-flow.md).
-With Node 22.18+ and Strava credentials in the ignored root `.env.local`, run:
-
-```sh
-npm run dev:strava
-```
-
-This starts the app at http://localhost:5173 and the optional Strava service on port 8787 together. Ctrl+C stops both. Stop any separately running copies first. The existing `npm run dev` command still starts only the app and requires no Strava credentials.
-
-If Connections shows `ERR_CONNECTION_REFUSED` for port 8787, the local service is unavailable; this does not mean your Strava authorization was revoked. Start the service, then click **Check connection** without reloading the trainer tab. See [service troubleshooting](packages/strava-local/README.md#local-service-not-running).
-
 ### Development mocks
 
 To simulate the trainer and heart-rate monitor without Bluetooth devices, copy `.env.example` to `.env.local` and enable the relevant flags. The heart-rate mock generates a fluctuating BPM reading once per second and is only enabled in development.
 
-Open the localhost URL printed by Vite (normally http://localhost:5173). Open **Connections**, choose **Connect KICKR**, and select the trainer. You can browse history and configure optional Strava access without connecting hardware.
+Open the localhost URL printed by Vite (normally http://localhost:5173). Open **Connections**, choose **Connect KICKR**, and select the trainer. You can browse history without connecting hardware.
 
 Build a production bundle:
 
@@ -83,36 +70,18 @@ npm run preview
 
 Heart rate is optional: the KICKR trainer is still required, but workouts work normally without a heart-rate monitor. The app reads the standard Bluetooth LE Heart Rate service, so use Chrome or Edge on Windows and keep HeartCast broadcasting while riding. If the device does not appear, restart the broadcast in HeartCast and try Connect HeartCast again.
 
-## Zwift Click through BikeControl on the same Mac
+## Zwift Click on Mac
 
-Pair the Click in BikeControl and select an OpenBikeControl trainer profile with the network (mDNS) connection enabled. Assign the two buttons to Shift Up and Shift Down. In the local Chrome app or installed PWA, open **Connections → Connect BikeControl**. Press each button and check for **Received Shift Up** and **Received Shift Down** before riding.
+Connect the right Click V2 in Swift Click and enable its MyWhoosh profile. In Connections choose Zwift Click. Map + and B to Gear up and Gear down. Optional Continuous hold actions Move right and Move left adjust the trainer by one step repeatedly. For background shortcuts use Control + Option + Shift with Z (Zen), A (pause/resume), and Y (skip). The helper requires Xcode command line tools. Test in Just ride.
 
-Assign Z (Single Click) to the HUD Toggle / Toggle UI action in BikeControl to switch between Zen and Standard during a workout. The keyboard Z does the same. Other buttons can be assigned to Pause, Resume, or Skip Interval.
+## Saving and sharing
 
-During an interval the shift buttons adjust the target by 5 W. In free ride they adjust resistance by 5 points. Keep the local Vite development or preview server running. It resolves BikeControl’s advertised TCP port using macOS Bonjour and forwards the button presses to the PWA. If the connection drops, the PWA retries while Connect BikeControl is enabled.
-
-Keyboard mapping is also available. Assign ↑ and ↓ in BikeControl and keep the workout window focused.
-
-## Workout recording, FIT and optional Strava
-
-At the end of a ride, choose **Save workout** to keep it in history or **Discard session** to remove its local draft. Unreviewed rides survive reloads. Saving a completed workout honors your Strava auto-upload preference. Partial rides can be uploaded manually.
-
-Strava is optional and requires your own developer application plus the local Node service; training, recording and FIT download work without it. Credentials stay in ignored local configuration, tokens stay outside the repository, and no cloud deployment is required. Automatic upload is off by default and can be enabled in Connections.
-
-See [setup and full flow](docs/workout-flow.md), [recording details](docs/workout-recording.md), [FIT export](packages/fit-export/README.md), and [Strava setup/security](packages/strava-local/README.md). Review the Garmin FIT SDK license before redistribution.
-
-Run regression checks:
-
-```sh
-npm ci --prefix packages/strava-local
-npm test
-npm test --prefix packages/fit-export
-npm test --prefix packages/strava-local
-npm run build
-```
-
-Tests use synthetic fixtures and mocked Strava HTTP; physical trainer and real account acceptance remain separate.
+[Workout flow](docs/workout-flow.md) covers local history, FIT files and manual Strava sharing. Run `npm test` and `npm test --prefix packages/fit-export` to check both components.
 
 ## Install as an app / keep screen on
 
-Production builds support installation from the browser menu and cache the app shell for offline use. Active workouts offer **Keep screen on**, including during pause; unsupported or denied requests show a fallback message. See [PWA setup, updates and tablet limitations](docs/pwa.md). This does not change the optional local Strava service or enable background Bluetooth.
+Production builds support installation from the browser menu and cache the app shell for offline use. Active workouts automatically request a screen wake lock, including during pause. Unsupported or denied requests show a fallback message. See [PWA setup, updates and tablet limitations](docs/pwa.md).
+
+## Ride audio
+
+The local audio sprite combines original finish music with edited controller, guitar toggle and lock samples from [Button Sounds](https://buttons.joshwcomeau.com/) 1.0.2 by Josh Comeau ([MIT license](public/button-sounds-LICENSE.txt)). Rebuild with Python 3 and ffmpeg using the command in scripts/ride-fx.py. The app falls back to synthesized tones while decoding. Hold + or X for Sweat up and − or B for Cooling down. In ERG, holding changes the target by 1 W every 500 ms. In resistance mode, a tap shifts one gear. Continuous hold changes one trainer level at a time, accelerating from 450 ms to 200 ms per step over three seconds. Release retains the intermediate level. Resistance rides start in gear 8 for an easier warm-up. Gears 1–20 cover the full trainer resistance range.

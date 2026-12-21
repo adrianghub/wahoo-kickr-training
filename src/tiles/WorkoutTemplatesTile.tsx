@@ -17,10 +17,6 @@ export function WorkoutTemplatesTile({ templates, selected, onSelect, connected,
   const active = templates.find(template => template.id === selected) ?? templates[0];
   return (
     <section className="section">
-      <div className="section-title">
-        <div><div className="eyebrow">READY-MADE SESSIONS</div><h2>Workout templates</h2></div>
-        <div className="pill">FTP-BASED TARGETS</div>
-      </div>
       <div className="panel builder">
         <div className="template-grid">
           {templates.map(template => (

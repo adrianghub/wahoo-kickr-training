@@ -28,7 +28,7 @@ window.dispatchEvent(new CustomEvent('workout-session-finalized', {
 }));
 ```
 
-The event is an optional notification, not persistence or a replayable queue. It is sent once per session per mounted recording controller, including successful recovery finalization and retry. Consumers should register early, validate the snapshot, and deduplicate by session UUID. Existing finalized history is not re-emitted on startup. Strava owns its listener/upload behavior and must not infer persistence from a lifecycle event preceding this notification. Recording has no Strava dependency. Shared `src/utils/workoutSession.ts` remains unchanged.
+The event is an optional notification, not persistence or a replayable queue. It is sent once per session per mounted recording controller, including successful recovery finalization and retry. Consumers should register early, validate the snapshot, and deduplicate by session UUID. Existing finalized history is not re-emitted on startup.
 
 ## Validation
 

@@ -4,7 +4,7 @@ import { createContext, useContext } from 'react';
  * The single user-facing command seam of an active workout.
  *
  * Every input source — the on-screen buttons and the keyboard handler
- * (which a controller bridge like BikeControl can drive) — calls the same
+ * (which a controller bridge like Swift Click can drive) — calls the same
  * TrainerCommands object. This keeps trainer control in one place and makes
  * adding new inputs a matter of binding them to these verbs, never of
  * re-wiring trainer logic.
@@ -20,7 +20,7 @@ export interface TrainerCommands {
   stop(): void;
   /** Shift the current target power up/down by delta watts (ERG sessions). */
   target(delta: number): void;
-  /** Shift resistance up/down by delta points 0-100 (free ride). */
+  /** Shift by a signed number of gears (free ride). */
   resistance(delta: number): void;
 }
 

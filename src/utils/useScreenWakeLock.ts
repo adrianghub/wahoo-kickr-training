@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 
 export function useScreenWakeLock(active: boolean) {
-  const [enabled, setEnabled] = useState(true);
   const [status, setStatus] = useState<'off' | 'pending' | 'on' | 'unavailable' | 'released'>('off');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!active || !enabled) { setStatus('off'); return; }
+    if (!active) { setStatus('off'); return; }
     if (typeof navigator === 'undefined' || !navigator.wakeLock) { setStatus('unavailable'); return; }
     let disposed = false;
     let pending = false;
@@ -43,6 +42,6 @@ export function useScreenWakeLock(active: boolean) {
     document.addEventListener('visibilitychange', changed);
     changed();
     return () => { disposed = true; document.removeEventListener('visibilitychange', changed); release(); };
-  }, [active, enabled, attempt]);
-  return { enabled, setEnabled, status, retry: () => setAttempt(value => value + 1) };
+  }, [active, attempt]);
+  return { status, retry: () => setAttempt(value => value + 1) };
 }
